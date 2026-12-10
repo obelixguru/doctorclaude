@@ -1260,6 +1260,11 @@ data class ChallengeStrings(
     val lostBtn: String,
     val totalFmt: String,
     val nextFmt: String,
+    val pause: String,
+    val pausedTitle: String,
+    val pausedGoalFmt: String,
+    val pausedLow: String,
+    val pausedHigh: String,
 )
 
 private val ChallengeStringsFr = ChallengeStrings(
@@ -1329,6 +1334,11 @@ private val ChallengeStringsFr = ChallengeStrings(
     lostBtn = "C'est parti",
     totalFmt = "Total : %d €",
     nextFmt = "Défi n°%d → jusqu'à %d €",
+    pause = "en pause",
+    pausedTitle = "DÉFI EN PAUSE",
+    pausedGoalFmt = "Reviens entre %d et %d",
+    pausedLow = "D'abord, mange",
+    pausedHigh = "Pas d'insuline en plus pour jouer",
 )
 
 private val ChallengeStringsEs = ChallengeStrings(
@@ -1398,6 +1408,11 @@ private val ChallengeStringsEs = ChallengeStrings(
     lostBtn = "¡Vamos!",
     totalFmt = "Total: %d €",
     nextFmt = "Reto n.º %d → hasta %d €",
+    pause = "en pausa",
+    pausedTitle = "RETO EN PAUSA",
+    pausedGoalFmt = "Vuelve entre %d y %d",
+    pausedLow = "Primero, come",
+    pausedHigh = "Nada de insulina de más para jugar",
 )
 
 fun challengeStringsFor(lang: Lang): ChallengeStrings = if (lang == Lang.ES) ChallengeStringsEs else ChallengeStringsFr

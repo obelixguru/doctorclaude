@@ -35,8 +35,9 @@ enum class GlucoseStatus(val strong: Color, val strong2: Color, val wash: Color)
 }
 
 // ── Flat palette ─────────────────────────────────────────────────
-// One plain tone per colour, never a gradient: the green, the orange and the red of the glucose, and the
-// others at the same strength.
+// One plain tone per colour, not a gradient: the green, the orange and the red of the glucose, and the
+// others at the same strength. One exception, the gold of the highest step of the challenge, deep enough
+// for white letters.
 val FlatGreen = GlucoseStatus.GOOD.strong
 val FlatOrange = GlucoseStatus.WARNING.strong
 val FlatRed = DangerRose
@@ -45,6 +46,8 @@ val FlatBlue = Color(0xFF3B82F6)
 val FlatGold = Color(0xFFFACC15)
 val FlatSilver = Color(0xFF94A3B8)
 val FlatBronze = Color(0xFFC0814F)
+val GoldTop = Color(0xFFEAB308)
+val GoldBottom = Color(0xFFB07405)
 
 // Five-zone colour scheme, the SAME zones the alarms use — see the ALARM_* constants
 // in data/GlucoseAlert.kt. Colour and sound must agree: red is what sounds, orange is what is merely

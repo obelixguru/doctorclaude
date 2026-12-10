@@ -128,6 +128,7 @@ fun DashboardScreen(
     challenge: ChallengeState? = null,
     challengeLastPct: Int? = null,
     challengeLoading: Boolean = false,
+    challengeLock: com.drclaude.data.ChallengeLock? = null,
     onOpenChallenge: () -> Unit = {},
 ) {
     val s = LocalStrings.current
@@ -196,7 +197,7 @@ fun DashboardScreen(
         // The challenge is a motivation, not a safety signal: it steps aside while an alarm rings, so
         // the low/high banner and the big number keep the top of the screen to themselves.
         if (challengeDeal != null && !alert.isUrgent) {
-            item { ChallengeBanner(challengeDeal, challenge, challengeLastPct, challengeLoading, onOpenChallenge) }
+            item { ChallengeBanner(challengeDeal, challenge, challengeLastPct, challengeLoading, challengeLock, onOpenChallenge) }
         }
         item { DeviceStatusRow(lastUpdateMs, signalStale) }
         item { CurrentReadingCard(current, lastUpdateMs, now, c1, c2, serverAvg, onOpenHistory, sensorExpired, bgS.sensorExpiredTitle, bgS.sensorExpiredSub, bgS) }

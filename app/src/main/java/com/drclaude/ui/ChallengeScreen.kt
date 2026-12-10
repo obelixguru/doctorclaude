@@ -27,18 +27,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +56,7 @@ import com.drclaude.data.ChallengeDay
 import com.drclaude.data.ChallengeDeal
 import com.drclaude.data.ChallengeEngine
 import com.drclaude.data.ChallengeGrade
+import com.drclaude.data.ChallengeLock
 import com.drclaude.data.ChallengeMeal
 import com.drclaude.data.ChallengeRef
 import com.drclaude.data.ChallengeResult
@@ -82,7 +89,7 @@ import kotlin.random.Random
 //
 // Every colour is flat (the Flat… tones of the theme). The card of the score takes the one of its grade
 // ([challengeGradeColor]), like its badge: green when it pays, orange, then red. The steps keep their own,
-// whatever the score: green, then bronze, silver and gold.
+// whatever the score: green, then bronze, silver, and gold — the one gradient of the page.
 
 private val NotStarted = Color(0xFF334155)
 private val TrophyWash = Color(0xFFFEF9E7)
@@ -100,12 +107,12 @@ fun challengeGradeColor(g: ChallengeGrade?): Color = when (g) {
     null -> InkDim
 }
 
-/** A step of the staircase, and the letters on it. */
-private fun stepColors(g: ChallengeGrade): Pair<Color, Color> = when (g) {
-    ChallengeGrade.A_PLUS -> FlatGold to InkPrimary
-    ChallengeGrade.A -> FlatSilver to Color.White
-    ChallengeGrade.B_PLUS -> FlatBronze to Color.White
-    else -> FlatGreen to Color.White
+/** A step of the staircase. The letters on it are white. */
+private fun stepGround(g: ChallengeGrade): Brush = when (g) {
+    ChallengeGrade.A_PLUS -> Brush.verticalGradient(listOf(GoldTop, GoldBottom))
+    ChallengeGrade.A -> SolidColor(FlatSilver)
+    ChallengeGrade.B_PLUS -> SolidColor(FlatBronze)
+    else -> SolidColor(FlatGreen)
 }
 
 /** The same colour, a little deeper: for words on a pale ground. */
@@ -198,7 +205,14 @@ internal fun Pill(text: String, color: Color, modifier: Modifier = Modifier, sol
 // ── Home banner ────────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun ChallengeBanner(deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean, onClick: () -> Unit) {
+fun ChallengeBanner(
+    deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean,
+    /** Out of range on the child's phone: the page does not open, a tap says why. */
+    lock: ChallengeLock? = null,
+    onClick: () -> Unit,
+) {
+    var showLock by remember { mutableStateOf(false) }
+    if (showLock && lock != null) ChallengeLockedDialog(lock) { showLock = false }
     val lang = LocalLang.current
     val cs = challengeStringsFor(lang)
     val now = rememberNow()
@@ -219,7 +233,7 @@ fun ChallengeBanner(deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, 
         color = if (onPodium) lerp(CardWhite, tone, 0.10f) else CardWhite,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, if (onPodium) tone.copy(alpha = 0.45f) else BorderLight),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable { if (lock != null) showLock = true else onClick() },
     ) {
         Column {
             Row(
@@ -250,7 +264,8 @@ fun ChallengeBanner(deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, 
                         cur == null || loading -> cs.bannerLoading
                         else -> cs.noScoreYet
                     }
-                    if (hint != null) Pill(hint, if (pct != null) AccentGreen else InkMuted)
+                    if (lock != null) Pill("🔒 ${cs.pause}", FlatRed)
+                    else if (hint != null) Pill(hint, if (pct != null) AccentGreen else InkMuted)
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -260,6 +275,43 @@ fun ChallengeBanner(deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, 
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkDim, modifier = Modifier.size(18.dp))
             }
             TargetTrack(pct, tone, 4.dp)
+        }
+    }
+}
+
+/** Why the challenge does not open now, and what opens it again. It never points at a dose. */
+@Composable
+internal fun ChallengeLockedDialog(lock: ChallengeLock, onDismiss: () -> Unit) {
+    val lang = LocalLang.current
+    val cs = challengeStringsFor(lang)
+    val s = LocalStrings.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = CardWhite, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+            ) {
+                Text("🔒", fontSize = 48.sp)
+                Text(cs.pausedTitle, color = InkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Pill(
+                    when (lock) {
+                        ChallengeLock.LOW -> cs.legendHypo.uppercase()
+                        ChallengeLock.HIGH -> cs.legendHyper.uppercase()
+                        ChallengeLock.NO_SIGNAL -> s.noSignal
+                    },
+                    FlatRed, solid = true, size = 14,
+                )
+                Pill("✅ " + cs.pausedGoalFmt.format(ChallengeEngine.LOW, ChallengeEngine.HIGH), FlatGreen, size = 14)
+                when (lock) {
+                    ChallengeLock.LOW -> Pill("🍎 ${cs.pausedLow}", FlatOrange, size = 14)
+                    ChallengeLock.HIGH -> Pill("🛑 ${cs.pausedHigh}", FlatOrange, size = 13)
+                    ChallengeLock.NO_SIGNAL -> Unit
+                }
+                Button(
+                    onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = FlatGreen),
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp),
+                ) { Text("OK", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black) }
+            }
         }
     }
 }
@@ -370,7 +422,8 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
     val grade = if (cur.started) cur.grade else null
     val pct = if (cur.started) cur.pct else null
     val onPodium = grade?.onPodium == true
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (grade != null) challengeGradeColor(grade) else NotStarted)) {
+    val ground = if (grade != null) challengeGradeColor(grade) else NotStarted
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(ground)) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -390,47 +443,57 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
                 )
             }
             if (cur.started) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChallengeGradeBadge(grade, 76.dp, onColor = grade != null)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(pct?.let { "$it %" } ?: "—", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
-                        val line = if (pct == null) cs.noScoreYet else nextStepText(pct, deal, cs)
-                        if (line != null) Pill(line, Color.White.copy(alpha = 0.22f), solid = true, size = 13)
+                    // The score is the biggest thing on the card; its grade sits beside it, small.
+                    Text(
+                        buildAnnotatedString {
+                            append(pct?.toString() ?: "–")
+                            if (pct != null) withStyle(SpanStyle(fontSize = 30.sp, letterSpacing = 0.sp)) { append(" %") }
+                        },
+                        color = Color.White, fontSize = 64.sp, lineHeight = 68.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Black, maxLines = 1,
+                    )
+                    if (grade != null) {
+                        Spacer(Modifier.width(10.dp))
+                        ChallengeGradeBadge(grade, 34.dp, onColor = true)
                     }
-                    if (onPodium && grade != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(medalOf(grade), fontSize = 34.sp)
-                        Text("${deal.rewardOf(grade)} €", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        Text(cs.inSight, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        if (onPodium && grade != null) {
+                            Text("${medalOf(grade)} ${deal.rewardOf(grade)} €", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                            Text(cs.inSight, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        val line = if (pct == null) cs.noScoreYet else nextStepText(pct, deal, cs)
+                        if (line != null) {
+                            if (onPodium) Spacer(Modifier.height(5.dp))
+                            Pill(line, Color.White.copy(alpha = 0.22f), solid = true)
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                HeroScale(pct)
+                Spacer(Modifier.height(10.dp))
+                HeroScale(pct, ground)
             }
         }
     }
 }
 
-/** The score on a scale with the steps that pay marked (B 70, B+ 80, A 90, A+ 95). */
+/** The score on a scale with the steps that pay marked (B 70, B+ 80, A 90, A+ 95). [ground] is the card's own colour. */
 @Composable
-private fun HeroScale(pct: Int?) {
+private fun HeroScale(pct: Int?, ground: Color) {
     val labelColor = Color.White.toArgb()
     Canvas(Modifier.fillMaxWidth().height(30.dp)) {
-        val barH = 8.dp.toPx()
-        val y = barH / 2
-        drawLine(Color.White.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), strokeWidth = barH, cap = StrokeCap.Round)
-        if (pct != null && pct > 0) {
-            val x = size.width * (pct / 100f)
-            drawLine(Color.White, Offset(0f, y), Offset(x.coerceAtLeast(barH / 2), y), strokeWidth = barH, cap = StrokeCap.Round)
-        }
+        val barH = 12.dp.toPx()
+        val round = CornerRadius(barH / 2)
+        val filled = if (pct != null && pct > 0) (size.width * (pct / 100f)).coerceAtLeast(barH) else 0f
+        drawRoundRect(Color.White.copy(alpha = 0.25f), size = Size(size.width, barH), cornerRadius = round)
+        if (filled > 0f) drawRoundRect(Color.White, size = Size(filled, barH), cornerRadius = round)
         val paint = android.graphics.Paint().apply {
-            color = labelColor; textSize = 10.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
+            color = labelColor; textSize = 11.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
             isFakeBoldText = true
         }
         for (g in ChallengeGrade.PAYING) {
             val x = size.width * (g.minPct / 100f)
-            drawLine(Color.White.copy(alpha = 0.9f), Offset(x, 0f), Offset(x, barH + 2.dp.toPx()), strokeWidth = 2.dp.toPx())
+            drawLine(if (x < filled) ground else Color.White, Offset(x, 0f), Offset(x, barH), strokeWidth = 2.dp.toPx())
             drawContext.canvas.nativeCanvas.drawText(g.label, x, barH + 14.dp.toPx(), paint)
         }
     }
@@ -457,7 +520,6 @@ private fun StepsCard(cur: ChallengeResult, deal: ChallengeDeal, initial: String
 private fun RowScope.Step(
     g: ChallengeGrade, reward: Int, height: Dp, here: Boolean, initial: String, cs: ChallengeStrings,
 ) {
-    val (ground, ink) = stepColors(g)
     Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (here) { YouMarker(initial, g, cs); Spacer(Modifier.height(2.dp)) }
         Text(medalOf(g), fontSize = 20.sp)
@@ -465,11 +527,11 @@ private fun RowScope.Step(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxWidth().height(height)
                 .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                .background(ground),
+                .background(stepGround(g)),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$reward €", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                Text("${g.label} · ${g.minPct} %", color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("$reward €", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                Text("${g.label} · ${g.minPct} %", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }

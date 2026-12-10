@@ -21,8 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drclaude.data.ChallengeCalendar
@@ -144,13 +147,17 @@ private fun BonusCard(pts: Double, left: String?, qs: QuizStrings) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(QuizColor).padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧠", fontSize = 40.sp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(qs.ptsFmt.format(halfText(pts)), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
-                Pill(qs.onlyPlus, Color.White.copy(alpha = 0.2f), solid = true)
-            }
-            Text("/ ${QuizRules.MAX_BONUS.toInt()}", color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp, fontWeight = FontWeight.Black)
+            Text("🧠", fontSize = 30.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                buildAnnotatedString {
+                    append("+${halfText(pts)}")
+                    withStyle(SpanStyle(fontSize = 15.sp)) { append(" / ${QuizRules.MAX_BONUS.toInt()} pts") }
+                },
+                color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1,
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Pill(qs.onlyPlus, Color.White.copy(alpha = 0.2f), solid = true, size = 13) }
         }
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.22f))) {

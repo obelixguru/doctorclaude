@@ -8,6 +8,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +80,7 @@ import com.drclaude.ai.ClaimService
 import com.drclaude.ai.ChallengeService
 import com.drclaude.data.AppUpdater
 import com.drclaude.ui.UpdateBanner
+import com.drclaude.data.ChallengeLock
 import com.drclaude.data.ChallengeState
 import com.drclaude.data.QuizBook
 import com.drclaude.ai.QuizService
@@ -687,6 +689,10 @@ class MainActivity : ComponentActivity() {
         var challengeFor by remember { mutableStateOf<String?>(null) }
         var challengeTick by remember { mutableStateOf(0) }
         var showChallenge by remember { mutableStateOf(false) }
+        // On the child's phone the page opens in range only. One already open stays open; leaving the app for
+        // a while closes it, or it would still be there the next morning, whatever the glucose.
+        val challengeLock = if (childDevice) ChallengeLock.of(state.current, System.currentTimeMillis()) else null
+        LaunchedEffect(longAway.intValue) { if (childDevice && longAway.intValue > 0) showChallenge = false }
         // Celebrations closed in this session (a refresh already in flight may still carry one).
         val challengeSeen = remember { mutableStateListOf<String>() }
         LaunchedEffect(state.patientId, challengeEligible, dataVersion, challengeTick, profileExpectsBasal) {
@@ -1014,6 +1020,7 @@ class MainActivity : ComponentActivity() {
                 challenge = challengeState,
                 challengeLastPct = challengeLastPct,
                 challengeLoading = challengeLoading,
+                challengeLock = challengeLock,
                 onOpenChallenge = { showChallenge = true; challengeTick++ },
                 error = state.error,
                 aiText = aiText,
@@ -1287,8 +1294,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Counts the returns to the app after more than [LONG_AWAY_MS]. */
+    private val longAway = mutableIntStateOf(0)
+    private var leftAtMs = 0L
+
     override fun onStart() {
         super.onStart()
+        if (leftAtMs > 0L && SystemClock.elapsedRealtime() - leftAtMs > LONG_AWAY_MS) longAway.intValue++
         // App is in the foreground → the on-screen logic owns the alarm; keep monitoring running.
         MonitorService.appForeground = true
         if (store.token != null) MonitorService.start(this)
@@ -1311,6 +1323,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // App going to the background → hand the hypo/hyper alarm over to the MonitorService.
         MonitorService.appForeground = false
+        leftAtMs = SystemClock.elapsedRealtime()
         super.onStop()
     }
 
@@ -1327,6 +1340,8 @@ class MainActivity : ComponentActivity() {
 // so the on-screen alarm effect keeps reading the same single source of truth.
 private const val SEVERE_LOW = GlucoseAlert.SEVERE_LOW
 private const val HIGH_RISING_SLOPE = GlucoseAlert.HIGH_RISING_SLOPE
+/** Out of the app for longer than this, the child finds the home back, not the challenge page. */
+private const val LONG_AWAY_MS = 5 * 60_000L
 
 /** Carbs eaten within this many minutes are still being absorbed (the clinical "rule of 15"): a LOW
  *  after a recent rescue tells the user to let it act, not to take more. Same value AND same
