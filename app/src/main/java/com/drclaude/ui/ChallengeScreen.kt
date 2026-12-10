@@ -29,10 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
@@ -82,40 +80,36 @@ import kotlin.random.Random
 // What the steps win comes from the challenge settings, on the server: nothing to show without it.
 
 //
-// The card of the score takes the colour of its grade ([challengeGradeColor]), like its badge. The steps
-// keep their own, whatever the score: green, then bronze, silver and gold.
+// Every colour is flat (the Flat… tones of the theme). The card of the score takes the one of its grade
+// ([challengeGradeColor]), like its badge: green when it pays, orange, then red. The steps keep their own,
+// whatever the score: green, then bronze, silver and gold.
 
-private val GoldTop = Color(0xFFFCD34D)
-private val GoldBottom = Color(0xFFD97706)
-private val SilverTop = Color(0xFFE5E7EB)
-private val SilverBottom = Color(0xFF94A3B8)
-private val BronzeTop = Color(0xFFF4B183)
-private val BronzeBottom = Color(0xFFB45309)
-private val FirstTop = Color(0xFFA3D65C)
-private val FirstBottom = Color(0xFF4D7C0F)
-private val NavyTop = Color(0xFF1E293B)
-private val NavyBottom = Color(0xFF0F172A)
-private val TrophyWash = Color(0xFFFFF8E1)
+private val NotStarted = Color(0xFF334155)
+private val TrophyWash = Color(0xFFFEF9E7)
 internal val TrackGrey = Color(0xFFEEF2F6)
 // The zigzag colours: hyper time, hypo time (×3), the line of before, the goal line.
-private val ZigHyper = Color(0xFFF59E0B)
-internal val ZigHypo = Color(0xFFE11D48)
-private val ZigRef = Color(0xFF64748B)
-internal val ZigGoal = Color(0xFF059669)
+private val ZigHyper = FlatOrange
+internal val ZigHypo = FlatRed
+private val ZigRef = InkMuted
+internal val ZigGoal = AccentGreen
 
 fun challengeGradeColor(g: ChallengeGrade?): Color = when (g) {
-    ChallengeGrade.A_PLUS, ChallengeGrade.A -> Color(0xFF059669)
-    ChallengeGrade.B_PLUS -> Color(0xFF10B981)
-    ChallengeGrade.B -> Color(0xFF65A30D)
-    ChallengeGrade.C -> Color(0xFFF59E0B)
-    ChallengeGrade.D -> Color(0xFFF97316)
-    ChallengeGrade.E -> Color(0xFFE11D48)
+    ChallengeGrade.A_PLUS, ChallengeGrade.A, ChallengeGrade.B_PLUS, ChallengeGrade.B -> FlatGreen
+    ChallengeGrade.C, ChallengeGrade.D -> FlatOrange
+    ChallengeGrade.E -> FlatRed
     null -> InkDim
 }
 
-/** The colour of a grade as a surface, deep enough for white letters. */
-private fun gradeShades(g: ChallengeGrade): List<Color> =
-    challengeGradeColor(g).let { listOf(lerp(it, Color.Black, 0.04f), lerp(it, Color.Black, 0.32f)) }
+/** A step of the staircase, and the letters on it. */
+private fun stepColors(g: ChallengeGrade): Pair<Color, Color> = when (g) {
+    ChallengeGrade.A_PLUS -> FlatGold to InkPrimary
+    ChallengeGrade.A -> FlatSilver to Color.White
+    ChallengeGrade.B_PLUS -> FlatBronze to Color.White
+    else -> FlatGreen to Color.White
+}
+
+/** The same colour, a little deeper: for words on a pale ground. */
+internal fun inkOf(c: Color): Color = lerp(c, Color.Black, 0.15f)
 
 private fun medalOf(g: ChallengeGrade?): String = when (g?.podium) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; 4 -> "🏅"; else -> "" }
 
@@ -134,7 +128,7 @@ private fun cutText(cut: Double): String {
 }
 
 /** "12 j 4 h" / "5 h 07" / "12 min". */
-private fun leftText(ms: Long, cs: ChallengeStrings): String {
+internal fun leftText(ms: Long, cs: ChallengeStrings): String {
     val totalMin = max(0L, ms / 60_000L)
     val d = totalMin / 1440
     val h = (totalMin % 1440) / 60
@@ -161,7 +155,7 @@ fun ChallengeGradeBadge(grade: ChallengeGrade?, size: Dp, /** On a card of its o
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (onColor) SolidColor(Color.White) else Brush.verticalGradient(listOf(c.copy(alpha = 0.85f), c))),
+            .background(if (onColor) Color.White else c),
     ) {
         Text(
             grade?.label ?: "?",
@@ -195,7 +189,7 @@ private fun nextStepText(pct: Int?, deal: ChallengeDeal, cs: ChallengeStrings): 
 internal fun Pill(text: String, color: Color, modifier: Modifier = Modifier, solid: Boolean = false, size: Int = 12) {
     Surface(color = if (solid) color else color.copy(alpha = 0.12f), shape = RoundedCornerShape(50), modifier = modifier) {
         Text(
-            text, color = if (solid) Color.White else color, fontSize = size.sp, fontWeight = FontWeight.Black,
+            text, color = if (solid) Color.White else inkOf(color), fontSize = size.sp, fontWeight = FontWeight.Black,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
@@ -376,8 +370,7 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
     val grade = if (cur.started) cur.grade else null
     val pct = if (cur.started) cur.pct else null
     val onPodium = grade?.onPodium == true
-    val colors = grade?.let { gradeShades(it) } ?: listOf(NavyTop, NavyBottom)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(colors))) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (grade != null) challengeGradeColor(grade) else NotStarted)) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -385,7 +378,7 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
                         cs.challengeNFmt.format(cur.index + 1), color = Color.White,
                         fontSize = 14.sp, fontWeight = FontWeight.Black,
                     )
-                    Text(dates(cur, lang), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                    Text(dates(cur, lang), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
                 Pill(
                     when {
@@ -409,7 +402,7 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
                     if (onPodium && grade != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(medalOf(grade), fontSize = 34.sp)
                         Text("${deal.rewardOf(grade)} €", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        Text(cs.inSight, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(cs.inSight, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -453,13 +446,7 @@ private fun StepsCard(cur: ChallengeResult, deal: ChallengeDeal, initial: String
                 Box(Modifier.weight(0.75f).padding(bottom = 6.dp), contentAlignment = Alignment.BottomCenter) { YouMarker(initial, grade, cs) }
             }
             for ((i, g) in ChallengeGrade.PAYING.withIndex()) {
-                val (top, bottom) = when (g) {
-                    ChallengeGrade.A_PLUS -> GoldTop to GoldBottom
-                    ChallengeGrade.A -> SilverTop to SilverBottom
-                    ChallengeGrade.B_PLUS -> BronzeTop to BronzeBottom
-                    else -> FirstTop to FirstBottom
-                }
-                Step(g, deal.rewardOf(g), top, bottom, (58 + 20 * i).dp, g == grade, initial, cs)
+                Step(g, deal.rewardOf(g), (58 + 20 * i).dp, g == grade, initial, cs)
             }
         }
         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(InkPrimary.copy(alpha = 0.12f)))
@@ -468,9 +455,9 @@ private fun StepsCard(cur: ChallengeResult, deal: ChallengeDeal, initial: String
 
 @Composable
 private fun RowScope.Step(
-    g: ChallengeGrade, reward: Int, top: Color, bottom: Color, height: Dp, here: Boolean, initial: String, cs: ChallengeStrings,
+    g: ChallengeGrade, reward: Int, height: Dp, here: Boolean, initial: String, cs: ChallengeStrings,
 ) {
-    val ink = if (g == ChallengeGrade.A) InkPrimary else Color.White
+    val (ground, ink) = stepColors(g)
     Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (here) { YouMarker(initial, g, cs); Spacer(Modifier.height(2.dp)) }
         Text(medalOf(g), fontSize = 20.sp)
@@ -478,7 +465,7 @@ private fun RowScope.Step(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxWidth().height(height)
                 .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                .background(Brush.verticalGradient(listOf(top, bottom))),
+                .background(ground),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$reward €", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
@@ -537,7 +524,7 @@ private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
 
 /** How full a part is: green, amber, red. */
 private fun partColor(frac: Float): Color =
-    when { frac >= 0.8f -> Color(0xFF10B981); frac >= 0.5f -> Color(0xFFF59E0B); else -> Color(0xFFE11D48) }
+    when { frac >= 0.8f -> FlatGreen; frac >= 0.5f -> FlatOrange; else -> FlatRed }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -571,7 +558,7 @@ private fun PartRow(
         }
         if (details.isNotEmpty()) FlowRow(
             Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) { for ((text, c) in details) Pill(text, lerp(c, Color.Black, 0.15f), size = 11) }
+        ) { for ((text, c) in details) Pill(text, c, size = 11) }
         if (rule != null) Text(rule, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
     }
 }
@@ -644,7 +631,7 @@ private fun RowScope.TipBadge(emoji: String, label: String, gain: String?, color
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(label, color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
-            if (gain != null) Text(gain, color = color, fontSize = 13.sp, fontWeight = FontWeight.Black)
+            if (gain != null) Text(gain, color = inkOf(color), fontSize = 13.sp, fontWeight = FontWeight.Black)
         }
     }
 }
@@ -798,7 +785,7 @@ private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeString
     val (label, color) = when (m.timing) {
         DoseTiming.BEFORE -> "💉 ${cs.timingBefore}" to ZigGoal
         DoseTiming.ATE_FIRST -> "🍎 ${cs.timingAteFirst}" to ZigGoal
-        DoseTiming.DURING -> "💉 ${cs.timingDuring}" to BronzeBottom
+        DoseTiming.DURING -> "💉 ${cs.timingDuring}" to FlatOrange
         DoseTiming.LATE -> "💉 ${cs.timingLate}" to ZigHypo
         DoseTiming.NONE -> "💉 ${cs.timingNone}" to ZigHypo
         DoseTiming.PENDING -> "⏳" to InkMuted
@@ -807,7 +794,7 @@ private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeString
     val peakColor = when {
         peak == null -> InkDim
         peak > 250 -> ZigHypo
-        peak > ChallengeEngine.HIGH -> BronzeBottom
+        peak > ChallengeEngine.HIGH -> GlucoseStatus.WARNING.strong2
         else -> ZigGoal
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -909,7 +896,7 @@ private fun PalmaresRow(title: String, sub: String, grade: ChallengeGrade?, pct:
         }
         if (status.isNotEmpty()) Text(
             status,
-            color = when (won) { true -> Color(0xFF059669); false -> InkMuted; null -> AccentGreen },
+            color = when (won) { true -> AccentGreen; false -> InkMuted; null -> AccentGreen },
             fontSize = 12.sp, fontWeight = FontWeight.Black,
         )
     }
@@ -936,25 +923,20 @@ fun ChallengeCelebrationDialog(c: ChallengeCelebration, onDismiss: () -> Unit) {
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .background(
-                            if (c.won) Brush.verticalGradient(listOf(Color(0xFFFFF4CC), CardWhite))
-                            else Brush.verticalGradient(listOf(Color(0xFFEFF3F8), CardWhite)),
-                        )
-                        .padding(horizontal = 22.dp, vertical = 26.dp),
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 26.dp),
                 ) {
                     Text(if (c.won) "🏆" else "⏱️", fontSize = 60.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (c.won) cs.wonTitle else cs.lostTitle,
-                        color = if (c.won) GoldBottom else InkPrimary, fontSize = 26.sp, fontWeight = FontWeight.Black,
+                        color = InkPrimary, fontSize = 26.sp, fontWeight = FontWeight.Black,
                         textAlign = TextAlign.Center, letterSpacing = 0.5.sp,
                     )
                     Spacer(Modifier.height(14.dp))
                     ChallengeGradeBadge(r.grade, 72.dp)
                     Spacer(Modifier.height(10.dp))
                     Text("$pct %", color = InkPrimary, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                    if (c.won) Text("+${c.rewardEur} €", color = Color(0xFF059669), fontSize = 40.sp, fontWeight = FontWeight.Black)
+                    if (c.won) Text("+${c.rewardEur} €", color = FlatGreen, fontSize = 40.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(8.dp))
                     r.zigzag?.let { z ->
                         val cut = r.ref.cut(z)
@@ -972,7 +954,7 @@ fun ChallengeCelebrationDialog(c: ChallengeCelebration, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(18.dp))
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = if (c.won) GoldBottom else AccentGreen),
+                        colors = ButtonDefaults.buttonColors(containerColor = FlatGreen),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                     ) { Text(if (c.won) cs.wonBtn else cs.lostBtn, fontSize = 16.sp, fontWeight = FontWeight.Black) }
@@ -989,7 +971,7 @@ private class ConfettiBit(val x: Float, val phase: Float, val loops: Int, val w:
 @Composable
 private fun Confetti(modifier: Modifier) {
     val bits = remember {
-        val palette = listOf(Color(0xFFFBBF24), Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFFF43F5E), Color(0xFFA855F7), Color(0xFFF97316))
+        val palette = listOf(FlatGold, FlatGreen, FlatBlue, FlatRed, FlatViolet, FlatOrange)
         List(70) {
             ConfettiBit(
                 x = Random.nextFloat(), phase = Random.nextFloat(), loops = 1 + Random.nextInt(3),

@@ -42,14 +42,16 @@ import androidx.compose.ui.unit.sp
 import com.drclaude.BuildConfig
 import com.drclaude.data.AppUpdater
 import com.drclaude.data.AppUpdater.State
+import com.drclaude.ui.theme.FlatBlue
+import com.drclaude.ui.theme.GlucoseStatus
 import com.drclaude.ui.theme.InkDim
 import com.drclaude.ui.theme.InkMuted
 import com.drclaude.ui.theme.InkPrimary
 import kotlinx.coroutines.launch
 
-private val UpdateBlue = Color(0xFF2563EB)
+private val UpdateBlue = FlatBlue
 private val UpdateWash = Color(0xFFEFF6FF)
-private val UpdateRed = Color(0xFFB91C1C)
+private val UpdateRed = GlucoseStatus.DANGER.strong2
 
 /** GLOBAL "new version" banner, on every tab, under the safety banners (network, service, audio):
  *  the update is never more important than the glucose. One button does everything. */

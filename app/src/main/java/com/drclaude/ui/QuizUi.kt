@@ -20,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,10 +41,9 @@ import kotlin.math.max
 // answered can be read again, never changed. Nothing here can take a point away, and nothing says
 // otherwise: no timer, no "lost".
 
-internal val QuizColor = Color(0xFF7C3AED)
-private val QuizDeep = Color(0xFF4C1D95)
+internal val QuizColor = FlatViolet
 /** A second chance waiting. */
-private val ChanceColor = Color(0xFFD97706)
+private val ChanceColor = FlatOrange
 
 /** "3,5" / "4". */
 internal fun halfText(v: Double): String =
@@ -103,7 +101,12 @@ internal fun QuizTab(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        BonusCard(weeks.sumOf { QuizRules.points(it) }, qs)
+        // Nothing left to do: when the next quiz comes is the first thing to read.
+        val nextMs = QuizRules.weekStartMs(current + 1, cal)
+        val left = leftText(nextMs - now, challengeStringsFor(lang))
+        val allDone = weeks.any { it.week == current } && weeks.all { it.done }
+        if (allDone) NextQuizCard(left, SimpleDateFormat("EEEE d MMM", localeOf(lang)).format(Date(nextMs)), qs)
+        BonusCard(weeks.sumOf { QuizRules.points(it) }, if (allDone) null else left, qs)
         if (weeks.none { it.week == current }) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator(color = QuizColor)
@@ -113,16 +116,32 @@ internal fun QuizTab(
         for (w in weeks) {
             WeekCard(w, w.week - index * QuizRules.WEEKS + 1, cal, canPlay, lang, qs) { open = "${w.week}/$it" }
         }
-        val next = SimpleDateFormat("EEEE", localeOf(lang)).format(Date(QuizRules.weekStartMs(current + 1, cal)))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Pill("🆕 " + qs.nextFmt.format(next), InkMuted) }
         Spacer(Modifier.height(24.dp))
     }
 }
 
+/** Everything is answered: the time left before the new quiz, and its day. */
 @Composable
-private fun BonusCard(pts: Double, qs: QuizStrings) {
+private fun NextQuizCard(left: String, day: String, qs: QuizStrings) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(FlatGreen).padding(18.dp),
+    ) {
+        Text("⏳", fontSize = 40.sp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(qs.nextIn, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
+            Text(left, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Pill(day, Color.White.copy(alpha = 0.22f), solid = true)
+        }
+    }
+}
+
+/** What the quiz brings, and the time left before the next one ([left], null when it has its own card). */
+@Composable
+private fun BonusCard(pts: Double, left: String?, qs: QuizStrings) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(QuizColor, QuizDeep))).padding(18.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(QuizColor).padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("🧠", fontSize = 40.sp)
@@ -137,6 +156,10 @@ private fun BonusCard(pts: Double, qs: QuizStrings) {
         Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.22f))) {
             val frac = (pts / QuizRules.MAX_BONUS).toFloat()
             if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Color.White))
+        }
+        if (left != null) {
+            Spacer(Modifier.height(12.dp))
+            Pill("⏳ ${qs.nextIn} $left", Color.White.copy(alpha = 0.2f), solid = true, size = 13)
         }
     }
 }
@@ -171,7 +194,7 @@ private fun SubjectRow(name: String, w: QuizWeek, canPlay: Boolean, qs: QuizStri
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(TrackGrey)) {
-                for ((n, color) in listOf(w.right to ZigGoal, w.chances to ChanceColor, w.wrong to ZigHypo, w.left to Color.Transparent)) {
+                for ((n, color) in listOf(w.right to FlatGreen, w.chances to ChanceColor, w.wrong to ZigHypo, w.left to Color.Transparent)) {
                     if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(color))
                 }
             }
@@ -194,7 +217,7 @@ private fun SubjectRow(name: String, w: QuizWeek, canPlay: Boolean, qs: QuizStri
 private fun Dots(w: QuizWeek, modifier: Modifier = Modifier, currentId: String? = null, max: Int = 16) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp, if (max > 16) Alignment.CenterHorizontally else Alignment.Start)) {
         for (q in w.questions) {
-            val c = when { q.id !in w.answers -> TrackGrey; w.isRight(q) -> ZigGoal; w.hasChance(q) -> ChanceColor; else -> ZigHypo }
+            val c = when { q.id !in w.answers -> TrackGrey; w.isRight(q) -> FlatGreen; w.hasChance(q) -> ChanceColor; else -> ZigHypo }
             Box(
                 Modifier.weight(1f, fill = false).widthIn(max = max.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape).background(c)
                     .then(if (q.id == currentId) Modifier.border(2.dp, QuizColor, CircleShape) else Modifier),
