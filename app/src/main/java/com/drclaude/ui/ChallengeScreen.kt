@@ -1,0 +1,1016 @@
+package com.drclaude.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.drclaude.data.ChallengeCalendar
+import com.drclaude.data.ChallengeCelebration
+import com.drclaude.data.ChallengeDay
+import com.drclaude.data.ChallengeDeal
+import com.drclaude.data.ChallengeEngine
+import com.drclaude.data.ChallengeGrade
+import com.drclaude.data.ChallengeMeal
+import com.drclaude.data.ChallengeRef
+import com.drclaude.data.ChallengeResult
+import com.drclaude.data.ChallengeState
+import com.drclaude.data.DoseTiming
+import com.drclaude.data.QuizBook
+import com.drclaude.data.QuizRules
+import com.drclaude.ui.theme.*
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+// THE 2-WEEK CHALLENGE, on screen: a low banner at the top of the home, a page behind it, and the
+// message at the end. Deliberately light on the home — it is a motivation, not a safety signal, and
+// it must never push the glucose, the alarms or the analysis down the screen more than a line.
+//
+// PICTURES FIRST: figures, bars, steps and badges; no sentence on the page except the rules, behind
+// "?". Two safety badges are always there, whatever the score: eat first when low, and too much
+// insulin loses points.
+//
+// What the steps win comes from the challenge settings, on the server: nothing to show without it.
+
+//
+// The card of the score takes the colour of its grade ([challengeGradeColor]), like its badge. The steps
+// keep their own, whatever the score: green, then bronze, silver and gold.
+
+private val GoldTop = Color(0xFFFCD34D)
+private val GoldBottom = Color(0xFFD97706)
+private val SilverTop = Color(0xFFE5E7EB)
+private val SilverBottom = Color(0xFF94A3B8)
+private val BronzeTop = Color(0xFFF4B183)
+private val BronzeBottom = Color(0xFFB45309)
+private val FirstTop = Color(0xFFA3D65C)
+private val FirstBottom = Color(0xFF4D7C0F)
+private val NavyTop = Color(0xFF1E293B)
+private val NavyBottom = Color(0xFF0F172A)
+private val TrophyWash = Color(0xFFFFF8E1)
+internal val TrackGrey = Color(0xFFEEF2F6)
+// The zigzag colours: hyper time, hypo time (×3), the line of before, the goal line.
+private val ZigHyper = Color(0xFFF59E0B)
+internal val ZigHypo = Color(0xFFE11D48)
+private val ZigRef = Color(0xFF64748B)
+internal val ZigGoal = Color(0xFF059669)
+
+fun challengeGradeColor(g: ChallengeGrade?): Color = when (g) {
+    ChallengeGrade.A_PLUS, ChallengeGrade.A -> Color(0xFF059669)
+    ChallengeGrade.B_PLUS -> Color(0xFF10B981)
+    ChallengeGrade.B -> Color(0xFF65A30D)
+    ChallengeGrade.C -> Color(0xFFF59E0B)
+    ChallengeGrade.D -> Color(0xFFF97316)
+    ChallengeGrade.E -> Color(0xFFE11D48)
+    null -> InkDim
+}
+
+/** The colour of a grade as a surface, deep enough for white letters. */
+private fun gradeShades(g: ChallengeGrade): List<Color> =
+    challengeGradeColor(g).let { listOf(lerp(it, Color.Black, 0.04f), lerp(it, Color.Black, 0.32f)) }
+
+private fun medalOf(g: ChallengeGrade?): String = when (g?.podium) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; 4 -> "🏅"; else -> "" }
+
+internal fun localeOf(lang: Lang): Locale = if (lang == Lang.ES) Locale.forLanguageTag("es-ES") else Locale.FRANCE
+
+internal fun shortDate(ms: Long, lang: Lang): String = SimpleDateFormat("d MMM", localeOf(lang)).format(Date(ms))
+
+/** "37 %" / "4,6 %": one decimal under 10 %, where a single point still matters (the hypos). */
+private fun pctText(v: Double, lang: Lang): String =
+    if (v < 10.0) String.format(localeOf(lang), "%.1f %%", v) else "${v.roundToInt()} %"
+
+/** The change of the zigzags vs before: "−23 %" when they went down, "+5 %" when up. */
+private fun cutText(cut: Double): String {
+    val c = (cut * 100).roundToInt()
+    return when { c > 0 -> "−$c %"; c < 0 -> "+${-c} %"; else -> "0 %" }
+}
+
+/** "12 j 4 h" / "5 h 07" / "12 min". */
+private fun leftText(ms: Long, cs: ChallengeStrings): String {
+    val totalMin = max(0L, ms / 60_000L)
+    val d = totalMin / 1440
+    val h = (totalMin % 1440) / 60
+    val m = totalMin % 60
+    return when {
+        d > 0 -> cs.leftDaysFmt.format(d, h)
+        h > 0 -> cs.leftHoursFmt.format(h, m)
+        else -> cs.leftMinutesFmt.format(m)
+    }
+}
+
+@Composable
+internal fun rememberNow(periodMs: Long = 30_000L): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(periodMs); now = System.currentTimeMillis() } }
+    return now
+}
+
+@Composable
+fun ChallengeGradeBadge(grade: ChallengeGrade?, size: Dp, /** On a card of its own colour. */ onColor: Boolean = false) {
+    val c = challengeGradeColor(grade)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (onColor) SolidColor(Color.White) else Brush.verticalGradient(listOf(c.copy(alpha = 0.85f), c))),
+    ) {
+        Text(
+            grade?.label ?: "?",
+            color = if (onColor) c else Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = (size.value * 0.42f).sp,
+            letterSpacing = (-0.5).sp,
+        )
+    }
+}
+
+/** Thin bar: score so far, with a tick where the first paying step starts. */
+@Composable
+private fun TargetTrack(pct: Int?, color: Color, height: Dp, track: Color = TrackGrey, tick: Color = InkPrimary.copy(alpha = 0.45f)) {
+    Box(Modifier.fillMaxWidth().height(height).background(track)) {
+        if (pct != null && pct > 0) Box(Modifier.fillMaxWidth(pct / 100f).fillMaxHeight().background(color))
+        Box(Modifier.fillMaxWidth(ChallengeGrade.TARGET.minPct / 100f).fillMaxHeight()) {
+            Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(tick))
+        }
+    }
+}
+
+/** What is left to the next step that pays: "+6 pts → 20 €" (null at the top, or without a score). */
+private fun nextStepText(pct: Int?, deal: ChallengeDeal, cs: ChallengeStrings): String? {
+    val up = pct?.let { ChallengeGrade.nextUp(it) } ?: return null
+    return cs.nextStepFmt.format(up.minPct - pct, deal.rewardOf(up))
+}
+
+/** A small rounded label: the one way this page says something in words. */
+@Composable
+internal fun Pill(text: String, color: Color, modifier: Modifier = Modifier, solid: Boolean = false, size: Int = 12) {
+    Surface(color = if (solid) color else color.copy(alpha = 0.12f), shape = RoundedCornerShape(50), modifier = modifier) {
+        Text(
+            text, color = if (solid) Color.White else color, fontSize = size.sp, fontWeight = FontWeight.Black,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+    }
+}
+
+// ── Home banner ────────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun ChallengeBanner(deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean, onClick: () -> Unit) {
+    val lang = LocalLang.current
+    val cs = challengeStringsFor(lang)
+    val now = rememberNow()
+    // The challenge running NOW — not the one of the last computation, which may be from before
+    // midnight when a fortnight just rolled over (the next refresh is up to 10 min away).
+    val tz = java.util.TimeZone.getDefault()
+    val days = remember(deal, tz) { ChallengeCalendar(deal, tz) }
+    val liveIdx = max(0, ChallengeEngine.challengeIndexAt(now, days))
+    val cur = state?.current?.takeIf { it.index == liveIdx }
+    val startMs = ChallengeEngine.challengeStartMs(liveIdx, days)
+    val started = now >= startMs
+    val endMs = ChallengeEngine.challengeEndMs(liveIdx, days)
+    val pct = if (!started || (state != null && cur == null)) null else cur?.pct ?: lastPct
+    val grade = pct?.let { ChallengeGrade.of(it) }
+    val onPodium = grade?.onPodium == true
+    val tone = challengeGradeColor(grade)
+    Surface(
+        color = if (onPodium) lerp(CardWhite, tone, 0.10f) else CardWhite,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (onPodium) tone.copy(alpha = 0.45f) else BorderLight),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (pct != null) ChallengeGradeBadge(grade, 32.dp)
+                else Box(Modifier.size(32.dp).clip(CircleShape).background(TrophyWash), contentAlignment = Alignment.Center) {
+                    Text("🏆", fontSize = 16.sp)
+                }
+                Spacer(Modifier.width(9.dp))
+                if (pct == null) {
+                    Text(
+                        cs.bannerTitleFmt.format(deal.topReward), color = InkPrimary, fontSize = 13.sp,
+                        fontWeight = FontWeight.Black, maxLines = 1,
+                    )
+                } else if (onPodium) {
+                    Text("${medalOf(grade)} ${deal.rewardOf(grade)} €", color = tone, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                } else {
+                    Text("$pct %", color = tone, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                }
+                Spacer(Modifier.width(8.dp))
+                // The one thing to know: what is missing for the next amount.
+                Box(Modifier.weight(1f)) {
+                    val hint = when {
+                        pct != null -> nextStepText(pct, deal, cs)
+                        !started -> null
+                        cur == null || loading -> cs.bannerLoading
+                        else -> cs.noScoreYet
+                    }
+                    if (hint != null) Pill(hint, if (pct != null) AccentGreen else InkMuted)
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "⏳ " + leftText((if (started) endMs else startMs) - now, cs),
+                    color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkDim, modifier = Modifier.size(18.dp))
+            }
+            TargetTrack(pct, tone, 4.dp)
+        }
+    }
+}
+
+// ── The challenge page ─────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun ChallengeScreen(
+    state: ChallengeState?,
+    quiz: QuizBook,
+    /** Only the child's own phone plays; the parent's reads what was answered. */
+    canPlay: Boolean,
+    onAnswer: (week: Int, question: String, choice: Int) -> Unit,
+    onQuizClosed: () -> Unit,
+    loading: Boolean,
+    failed: Boolean,
+    patientName: String,
+    lang: Lang,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val s = LocalStrings.current
+    val cs = challengeStringsFor(lang)
+    val now = rememberNow()
+    val cur = state?.current
+    val initial = patientName.trim().firstOrNull()?.uppercase() ?: "🙂"
+    val deal = quiz.deal ?: return
+    val calendar = remember(deal) { ChallengeCalendar(deal, java.util.TimeZone.getDefault()) }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val weeks = quiz.of(max(0, ChallengeEngine.challengeIndexAt(now, calendar)))
+    val toPlay = if (canPlay) weeks.sumOf { it.toPlay } else 0
+
+    Column(Modifier.fillMaxSize().background(LightBg)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SquareButton(onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.back, tint = InkPrimary, modifier = Modifier.size(20.dp))
+            }
+            Text(
+                cs.screenTitle, color = InkPrimary, fontSize = 20.sp, maxLines = 1, fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp, modifier = Modifier.weight(1f),
+            )
+            SquareButton({ if (!loading) onRefresh() }) {
+                if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AccentGreen, strokeWidth = 2.dp)
+                else Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = InkPrimary, modifier = Modifier.size(18.dp))
+            }
+        }
+        ChallengeTabs(tab, toPlay, quizStringsFor(lang)) { tab = it }
+        if (tab == 1) {
+            QuizTab(calendar, weeks, now, canPlay, loading, lang, onAnswer, onQuizClosed)
+            return@Column
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (state == null || cur == null) {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    if (failed && !loading) Text(cs.loadError, color = InkMuted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    else CircularProgressIndicator(color = AccentGreen)
+                }
+            } else {
+                val proof = remember(state) { proofOf(state) }
+                HeroCard(cur, state.deal, now, lang, cs)
+                if (failed && !loading) Text(cs.loadError, color = InkMuted, fontSize = 12.sp)
+                StepsCard(cur, state.deal, initial, cs)
+                if (cur.started) {
+                    ScoreCard(cur, lang, cs)
+                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { tab = 1 }
+                    ZigzagCard(cur, state.deal, lang, cs)
+                    MealsCard(cur.mealChecks, proof, lang, cs)
+                    DaysCard(cur, state.deal, now, cs)
+                }
+                PalmaresCard(state, lang, cs)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SquareButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Surface(
+        color = CardWhite, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, BorderLight),
+        modifier = Modifier.size(40.dp).clickable(onClick = onClick),
+    ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { content() } }
+}
+
+@Composable
+internal fun Section(title: String, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = InkDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f))
+                trailing?.invoke()
+            }
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang: Lang, cs: ChallengeStrings) {
+    val grade = if (cur.started) cur.grade else null
+    val pct = if (cur.started) cur.pct else null
+    val onPodium = grade?.onPodium == true
+    val colors = grade?.let { gradeShades(it) } ?: listOf(NavyTop, NavyBottom)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(colors))) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        cs.challengeNFmt.format(cur.index + 1), color = Color.White,
+                        fontSize = 14.sp, fontWeight = FontWeight.Black,
+                    )
+                    Text(dates(cur, lang), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                }
+                Pill(
+                    when {
+                        cur.finished -> cs.finished
+                        !cur.started -> cs.startsOnFmt.format(shortDate(cur.startMs, lang))
+                        else -> "⏳ " + leftText(cur.endMs - now, cs)
+                    },
+                    Color.White.copy(alpha = 0.18f), solid = true,
+                )
+            }
+            if (cur.started) {
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChallengeGradeBadge(grade, 76.dp, onColor = grade != null)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(pct?.let { "$it %" } ?: "—", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
+                        val line = if (pct == null) cs.noScoreYet else nextStepText(pct, deal, cs)
+                        if (line != null) Pill(line, Color.White.copy(alpha = 0.22f), solid = true, size = 13)
+                    }
+                    if (onPodium && grade != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(medalOf(grade), fontSize = 34.sp)
+                        Text("${deal.rewardOf(grade)} €", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                        Text(cs.inSight, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                HeroScale(pct)
+            }
+        }
+    }
+}
+
+/** The score on a scale with the steps that pay marked (B 70, B+ 80, A 90, A+ 95). */
+@Composable
+private fun HeroScale(pct: Int?) {
+    val labelColor = Color.White.toArgb()
+    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+        val barH = 8.dp.toPx()
+        val y = barH / 2
+        drawLine(Color.White.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), strokeWidth = barH, cap = StrokeCap.Round)
+        if (pct != null && pct > 0) {
+            val x = size.width * (pct / 100f)
+            drawLine(Color.White, Offset(0f, y), Offset(x.coerceAtLeast(barH / 2), y), strokeWidth = barH, cap = StrokeCap.Round)
+        }
+        val paint = android.graphics.Paint().apply {
+            color = labelColor; textSize = 10.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        for (g in ChallengeGrade.PAYING) {
+            val x = size.width * (g.minPct / 100f)
+            drawLine(Color.White.copy(alpha = 0.9f), Offset(x, 0f), Offset(x, barH + 2.dp.toPx()), strokeWidth = 2.dp.toPx())
+            drawContext.canvas.nativeCanvas.drawText(g.label, x, barH + 14.dp.toPx(), paint)
+        }
+    }
+}
+
+/** The four steps that pay, as a staircase, with the child standing on their own — or at its foot. */
+@Composable
+private fun StepsCard(cur: ChallengeResult, deal: ChallengeDeal, initial: String, cs: ChallengeStrings) {
+    val grade = if (cur.started) cur.grade else null
+    Section(cs.stepsTitle) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            if (grade?.onPodium != true) {
+                Box(Modifier.weight(0.75f).padding(bottom = 6.dp), contentAlignment = Alignment.BottomCenter) { YouMarker(initial, grade, cs) }
+            }
+            for ((i, g) in ChallengeGrade.PAYING.withIndex()) {
+                val (top, bottom) = when (g) {
+                    ChallengeGrade.A_PLUS -> GoldTop to GoldBottom
+                    ChallengeGrade.A -> SilverTop to SilverBottom
+                    ChallengeGrade.B_PLUS -> BronzeTop to BronzeBottom
+                    else -> FirstTop to FirstBottom
+                }
+                Step(g, deal.rewardOf(g), top, bottom, (58 + 20 * i).dp, g == grade, initial, cs)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(InkPrimary.copy(alpha = 0.12f)))
+    }
+}
+
+@Composable
+private fun RowScope.Step(
+    g: ChallengeGrade, reward: Int, top: Color, bottom: Color, height: Dp, here: Boolean, initial: String, cs: ChallengeStrings,
+) {
+    val ink = if (g == ChallengeGrade.A) InkPrimary else Color.White
+    Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (here) { YouMarker(initial, g, cs); Spacer(Modifier.height(2.dp)) }
+        Text(medalOf(g), fontSize = 20.sp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth().height(height)
+                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                .background(Brush.verticalGradient(listOf(top, bottom))),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$reward €", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                Text("${g.label} · ${g.minPct} %", color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun YouMarker(initial: String, grade: ChallengeGrade?, cs: ChallengeStrings) {
+    val bob by rememberInfiniteTransition(label = "bob").animateFloat(
+        initialValue = 0f, targetValue = -4f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "bobY",
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.offset(y = bob.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(challengeGradeColor(grade)).border(2.dp, Color.White, CircleShape),
+        ) { Text(initial, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black) }
+        Text(cs.you, color = InkPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+    }
+}
+
+/** The four parts of the score and the quiz on top: a name, its figure, a bar, the points. The rules
+ *  are behind "?". */
+@Composable
+private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
+    var rules by remember { mutableStateOf(false) }
+    val r = cur.rules
+    Section(cs.scoreTitle, trailing = {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(26.dp).clip(CircleShape)
+                .background(if (rules) AccentGreen else TrackGrey).clickable { rules = !rules },
+        ) { Text("?", color = if (rules) Color.White else InkMuted, fontSize = 13.sp, fontWeight = FontWeight.Black) }
+    }) {
+        val food = cur.foodPerDay?.let { String.format(localeOf(lang), "%.1f", it) }
+        PartRow("🎢", cs.partZigzag, cur.zigzag?.let { cutText(cur.ref.cut(it)) }, cur.zigzagPts, r.zigzag, cs.ruleZigzag.takeIf { rules })
+        PartRow(
+            "💉", cs.partInsulin, null, cur.insulinPts, r.insulin, (if (r.evening) cs.ruleInsulin else cs.ruleInsulinFirst).takeIf { rules },
+            details = listOfNotNull(
+                (cs.insulinBeforeFmt to (cur.mealsBeforeTotal to cur.mainMealsTotal)).takeIf { cur.mainMealsTotal > 0 },
+                (cs.insulinMorningFmt to (cur.mornings to cur.morningsDue)).takeIf { cur.morningsDue > 0 },
+                (cs.insulinEveningFmt to (cur.evenings to cur.eveningsDue)).takeIf { cur.eveningsDue > 0 },
+            ).map { (f, n) -> f.format(n.first, n.second) to partColor(n.first.toFloat() / n.second) },
+        )
+        PartRow("🍽", cs.partMeals, food?.let { cs.perDayFmt.format(it) }, cur.mealsPts, r.meals, (if (r.evening) cs.ruleMeals else cs.ruleMealsFirst).takeIf { rules })
+        PartRow("⚽", cs.partSport, cs.sportFmt.format(cur.sportDays), cur.sportPts, r.sport, cs.ruleSport.takeIf { rules })
+        val qs = quizStringsFor(lang)
+        PartRow(
+            "🧠", qs.part, qs.bonus, cur.quizPts, QuizRules.MAX_BONUS, qs.rule.takeIf { rules }, last = true, bonus = true,
+        )
+    }
+}
+
+/** How full a part is: green, amber, red. */
+private fun partColor(frac: Float): Color =
+    when { frac >= 0.8f -> Color(0xFF10B981); frac >= 0.5f -> Color(0xFFF59E0B); else -> Color(0xFFE11D48) }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PartRow(
+    emoji: String, title: String, figure: String?, pts: Double?, weight: Double, rule: String?, last: Boolean = false, bonus: Boolean = false,
+    /** What the part is made of, one badge each. */
+    details: List<Pair<String, Color>> = emptyList(),
+) {
+    val frac = ((pts ?: 0.0) / weight).toFloat().coerceIn(0f, 1f)
+    val color = when { pts == null || (bonus && frac == 0f) -> InkDim; bonus -> QuizColor; else -> partColor(frac) }
+    Column(Modifier.fillMaxWidth().padding(bottom = if (last) 0.dp else 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 18.sp)
+            Spacer(Modifier.width(8.dp))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (figure != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Pill(figure, InkMuted, size = 11)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (bonus) "+${halfText(pts ?: 0.0)}" else "${pts?.roundToInt()?.toString() ?: "–"} / ${weight.roundToInt()}",
+                color = color, fontSize = 14.sp, fontWeight = FontWeight.Black, maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(TrackGrey)) {
+            if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color))
+        }
+        if (details.isNotEmpty()) FlowRow(
+            Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) { for ((text, c) in details) Pill(text, lerp(c, Color.Black, 0.15f), size = 11) }
+        if (rule != null) Text(rule, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
+    }
+}
+
+// ── The tips, as badges ────────────────────────────────────────────────────────────────────────
+
+private class Tip(val emoji: String, val label: String, val gain: Int, val color: Color = AccentGreen, val onClick: (() -> Unit)? = null)
+
+/** What would bring points, the biggest gain first, six at most. Only what is really missing is listed. */
+private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings, qs: QuizStrings, onQuiz: () -> Unit): List<Tip> = buildList {
+    val r = cur.rules
+    cur.insulinAvg?.let { avg ->
+        // What is missing, shared between the meals, the mornings and the evenings by what each weighs.
+        val routine = (1 - r.insulinBefore) / (if (r.evening) 2 else 1)
+        val before = cur.beforeAvg?.let { r.insulinBefore * (1 - it) } ?: 0.0
+        val morning = if (cur.morningsDue > 0) routine * (1 - cur.mornings.toDouble() / cur.morningsDue) else 0.0
+        val evening = if (cur.eveningsDue > 0) routine * (1 - cur.evenings.toDouble() / cur.eveningsDue) else 0.0
+        val sum = before + morning + evening
+        val per = if (sum > 0) r.insulin * (1 - avg) / sum else 0.0
+        add(Tip("💉", cs.tipInsulinBefore, (before * per).roundToInt()))
+        add(Tip("🌅", cs.tipMorning, (morning * per).roundToInt()))
+        add(Tip("🌙", cs.tipEvening, (evening * per).roundToInt()))
+    }
+    cur.zigzagScore?.let { score ->
+        // Shared between the hypers and the hypos (×3) by what each one weighs.
+        val total = r.zigzag * (1 - score)
+        val hyper = cur.hyperPct ?: 0.0
+        val hypo = ChallengeEngine.HYPO_WEIGHT * (cur.hypoPct ?: 0.0) + ChallengeEngine.SEVERE_EXTRA * (cur.severePct ?: 0.0)
+        val hypoShare = if (hyper + hypo > 0) hypo / (hyper + hypo) else 0.0
+        add(Tip("📈", cs.tipHyper, (total * (1 - hypoShare)).roundToInt()))
+        add(Tip("🍬", cs.tipHypo, (total * hypoShare).roundToInt()))
+    }
+    if (quizToWin > 0) add(Tip("🧠", qs.tip, max(1, quizToWin.roundToInt()), QuizColor, onQuiz))
+    cur.mealsAvg?.let { add(Tip("🍽", cs.tipMeals, (r.meals * (1 - it)).roundToInt())) }
+    add(Tip("⚽", cs.tipSportFmt.format(max(1, ChallengeEngine.SPORT_TARGET - cur.sportDays)), (r.sport * (1 - cur.sportScore)).roundToInt()))
+}.filter { it.gain >= 1 }.sortedByDescending { it.gain }.take(6)
+
+@Composable
+private fun TipsCard(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings, qs: QuizStrings, onQuiz: () -> Unit) {
+    val tips = tipsOf(cur, quizToWin, cs, qs, onQuiz)
+    Section(cs.tipsTitle) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tips.isEmpty()) Pill("🌟 ${cs.tipAllGood}", AccentGreen, size = 13)
+            for (pair in tips.chunked(2)) BadgeRow {
+                for (t in pair) TipBadge(t.emoji, t.label, cs.tipGainFmt.format(t.gain), t.color, t.onClick)
+            }
+            // Always there, whatever the score: the points must never push towards a dose.
+            BadgeRow {
+                TipBadge("🍎", cs.safeEatFirst, null, ZigHyper)
+                TipBadge("🛑", cs.safeTooMuch, null, ZigHypo)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+private fun RowScope.TipBadge(emoji: String, label: String, gain: String?, color: Color, onClick: (() -> Unit)? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.08f))
+            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(8.dp),
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(CardWhite), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 17.sp) }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+            if (gain != null) Text(gain, color = color, fontSize = 13.sp, fontWeight = FontWeight.Black)
+        }
+    }
+}
+
+// ── The zigzags, day by day ────────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ZigzagCard(r: ChallengeResult, deal: ChallengeDeal, lang: Lang, cs: ChallengeStrings) {
+    val hyper = r.hyperPct
+    val hypo = r.hypoPct
+    if (hyper == null || hypo == null || r.days.none { it?.zigzag != null }) return
+    Section(cs.zigzagCardTitle, trailing = { r.zigzag?.let { z -> val c = r.ref.cut(z); Pill(cutText(c), if (c > 0) ZigGoal else ZigHypo) } }) {
+        ZigzagBars(r, deal)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LegendSwatch(ZigHyper, "${cs.legendHyper} ${pctText(hyper, lang)}")
+            LegendSwatch(ZigHypo, "${cs.legendHypo} ${pctText(hypo, lang)}")
+            LegendLine(ZigRef, cs.legendBefore)
+            LegendLine(ZigGoal, cs.legendGoal)
+        }
+    }
+}
+
+@Composable
+private fun LegendSwatch(c: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(c))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = InkMuted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun LegendLine(c: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(12.dp).height(2.dp).background(c))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = InkMuted, fontSize = 11.sp)
+    }
+}
+
+/** One bar per day: the hyper time (amber) with the hypo time ×3 on top (red), against the line of
+ *  before and the goal line (half). Today's bar is pale: the day is not over. */
+@Composable
+private fun ZigzagBars(r: ChallengeResult, deal: ChallengeDeal) {
+    val tz = java.util.TimeZone.getDefault()
+    val calendar = ChallengeCalendar(deal, tz)
+    val ref = r.ref
+    val dayNums = remember(r.index) {
+        List(r.days.size) { i ->
+            Calendar.getInstance(tz).apply { timeInMillis = ChallengeEngine.dayStartMs(r.index * ChallengeEngine.LENGTH_DAYS + i, calendar) }
+                .get(Calendar.DAY_OF_MONTH).toString()
+        }
+    }
+    val top = maxOf(ref.baseline * 1.25, (r.days.mapNotNull { it?.zigzag }.maxOrNull() ?: 0.0) * 1.08, 30.0)
+    val dimArgb = InkDim.toArgb()
+    val refArgb = ZigRef.toArgb()
+    val goalArgb = ZigGoal.toArgb()
+    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        val bottom = size.height - 14.dp.toPx()
+        val n = r.days.size
+        val slot = size.width / n
+        val barW = slot * 0.62f
+        fun y(v: Double): Float = bottom - (v / top * bottom).toFloat()
+        val small = android.graphics.Paint().apply {
+            textSize = 9.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER; color = dimArgb
+        }
+        for (i in 0 until n) {
+            val d = r.days[i]
+            val x0 = i * slot + (slot - barW) / 2f
+            val hy = d?.hyperPct
+            val ho = d?.hypoPct
+            if (d != null && hy != null && ho != null) {
+                val a = if (d.complete) 1f else 0.5f
+                val hyperH = (hy / top * bottom).toFloat()
+                val hypoH = ((ChallengeEngine.HYPO_WEIGHT * ho + ChallengeEngine.SEVERE_EXTRA * (d.severePct ?: 0.0)) / top * bottom).toFloat()
+                if (hyperH > 0f) drawRect(ZigHyper.copy(alpha = a), topLeft = Offset(x0, bottom - hyperH), size = Size(barW, hyperH))
+                if (hypoH > 0f) drawRect(ZigHypo.copy(alpha = a), topLeft = Offset(x0, bottom - hyperH - hypoH), size = Size(barW, hypoH))
+            } else {
+                drawRect(TrackGrey, topLeft = Offset(x0, bottom - 2.dp.toPx()), size = Size(barW, 2.dp.toPx()))
+            }
+            drawContext.canvas.nativeCanvas.drawText(dayNums[i], x0 + barW / 2f, size.height - 2.dp.toPx(), small)
+        }
+        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+        val label = android.graphics.Paint().apply {
+            textSize = 10.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.RIGHT; isFakeBoldText = true
+        }
+        val yRef = y(ref.baseline)
+        drawLine(ZigRef, Offset(0f, yRef), Offset(size.width, yRef), strokeWidth = 1.5.dp.toPx(), pathEffect = dash)
+        drawContext.canvas.nativeCanvas.drawText(ref.baseline.roundToInt().toString(), size.width, yRef - 3.dp.toPx(), label.apply { color = refArgb })
+        val yGoal = y(ref.target)
+        drawLine(ZigGoal, Offset(0f, yGoal), Offset(size.width, yGoal), strokeWidth = 2.dp.toPx(), pathEffect = dash)
+        drawContext.canvas.nativeCanvas.drawText(ref.target.roundToInt().toString(), size.width, yGoal - 3.dp.toPx(), label.apply { color = goalArgb })
+    }
+}
+
+// ── The meals: was the insulin BEFORE? ─────────────────────────────────────────────────────────
+
+/** From their own meals: how much the glucose rose after a meal with the insulin BEFORE, and after one
+ *  with the insulin during / after / forgotten. Only shown when it clearly says something (3 meals at
+ *  least on each side, 20 mg/dL apart at least) — never a made-up argument. */
+private fun proofOf(state: ChallengeState): Pair<Int, Int>? {
+    val all = (state.current.mealChecks + state.finished.flatMap { it.mealChecks } + (state.baseline?.mealChecks ?: emptyList()))
+        .distinctBy { it.ts }
+    fun rise(m: ChallengeMeal): Int? {
+        val a = m.startMgDl ?: return null
+        val b = m.peakMgDl ?: return null
+        return b - a
+    }
+    val before = all.filter { it.timing == DoseTiming.BEFORE }.mapNotNull { rise(it) }
+    val after = all.filter { it.timing == DoseTiming.DURING || it.timing == DoseTiming.LATE || it.timing == DoseTiming.NONE }.mapNotNull { rise(it) }
+    if (before.size < 3 || after.size < 3) return null
+    val b = before.average().roundToInt()
+    val a = after.average().roundToInt()
+    return if (a - b >= 20) b to a else null
+}
+
+private const val MEAL_ROWS = 6
+
+@Composable
+private fun MealsCard(meals: List<ChallengeMeal>, proof: Pair<Int, Int>?, lang: Lang, cs: ChallengeStrings) {
+    if (meals.isEmpty() && proof == null) return
+    Section(cs.mealsCardTitle) {
+        if (proof != null) {
+            // Their own meals: the average rise with the insulin before, and after / forgotten.
+            BadgeRow {
+                ProofBadge("💉 ${cs.timingBefore}", proof.first, ZigGoal)
+                ProofBadge("💉 ${cs.timingLate}", proof.second, ZigHypo)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        val fmt = remember(lang) { SimpleDateFormat("EEE d · HH:mm", localeOf(lang)) }
+        meals.take(MEAL_ROWS).forEach { MealRow(it, fmt, cs) }
+    }
+}
+
+@Composable
+private fun RowScope.ProofBadge(label: String, rise: Int, color: Color) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.08f)).padding(vertical = 8.dp),
+    ) {
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("↗ +$rise", color = color, fontSize = 20.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeStrings) {
+    val (label, color) = when (m.timing) {
+        DoseTiming.BEFORE -> "💉 ${cs.timingBefore}" to ZigGoal
+        DoseTiming.ATE_FIRST -> "🍎 ${cs.timingAteFirst}" to ZigGoal
+        DoseTiming.DURING -> "💉 ${cs.timingDuring}" to BronzeBottom
+        DoseTiming.LATE -> "💉 ${cs.timingLate}" to ZigHypo
+        DoseTiming.NONE -> "💉 ${cs.timingNone}" to ZigHypo
+        DoseTiming.PENDING -> "⏳" to InkMuted
+    }
+    val peak = m.peakMgDl
+    val peakColor = when {
+        peak == null -> InkDim
+        peak > 250 -> ZigHypo
+        peak > ChallengeEngine.HIGH -> BronzeBottom
+        else -> ZigGoal
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(fmt.format(Date(m.ts)), color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.width(104.dp))
+        Box(Modifier.weight(1f)) { Pill(label, color, size = 11) }
+        Text("${m.startMgDl ?: "–"} ↗ ", color = InkMuted, fontSize = 12.sp)
+        Text(peak?.toString() ?: "–", color = peakColor, fontSize = 14.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+// ── The 14 days ────────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun DaysCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, cs: ChallengeStrings) {
+    val calendar = ChallengeCalendar(deal, java.util.TimeZone.getDefault())
+    val todayIdx = ChallengeEngine.dayIdxOf(now, calendar)
+    Section(cs.daysTitle) {
+        for (week in 0 until 2) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (i in 0 until 7) {
+                    val slot = week * 7 + i
+                    val dayIdx = cur.index * ChallengeEngine.LENGTH_DAYS + slot
+                    DayTile(cur.days.getOrNull(slot), cur.ref, ChallengeEngine.dayStartMs(dayIdx, calendar), dayIdx > todayIdx, dayIdx == todayIdx, cs)
+                }
+            }
+            if (week == 0) Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DayTile(d: ChallengeDay?, ref: ChallengeRef, startMs: Long, future: Boolean, today: Boolean, cs: ChallengeStrings) {
+    val cal = Calendar.getInstance().apply { timeInMillis = startMs }
+    val wd = cs.weekdays.getOrNull((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7)?.toString() ?: ""
+    val score = d?.dayScore(ref)
+    val bg = when {
+        future -> Color(0xFFF8FAFC)
+        score == null -> Color(0xFFF1F5F9)
+        else -> challengeGradeColor(ChallengeGrade.of((score * 100).roundToInt())).copy(alpha = 0.18f)
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(9.dp)).background(bg)
+            .then(if (today) Modifier.border(2.dp, AccentGreen, RoundedCornerShape(9.dp)) else Modifier.border(1.dp, BorderLight, RoundedCornerShape(9.dp)))
+            .padding(vertical = 4.dp),
+    ) {
+        Text(wd, color = InkDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text(cal.get(Calendar.DAY_OF_MONTH).toString(), color = if (future) InkDim else InkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Black)
+        if (d != null && !future) {
+            Text("🍽${d.foodMoments}", fontSize = 9.sp, color = InkPrimary)
+            val evaluated = d.evaluatedMeals
+            val ins = when {
+                evaluated > 0 -> "💉${d.mealsBefore}/$evaluated"
+                d.rapidDoses > 0 || d.morning == true -> "💉✓"
+                else -> ""
+            }
+            if (ins.isNotEmpty()) Text(ins, fontSize = 9.sp, color = InkPrimary)
+            if (d.sport) Text("⚽", fontSize = 9.sp)
+        }
+    }
+}
+
+// ── Palmarès ───────────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun PalmaresCard(state: ChallengeState, lang: Lang, cs: ChallengeStrings) {
+    Section(cs.palmaresTitle, trailing = { Pill("💶 ${state.totalWonEur} €", if (state.totalWonEur > 0) ZigGoal else InkMuted, size = 14) }) {
+        val cur = state.current
+        PalmaresRow(
+            cs.challengeNFmt.format(cur.index + 1), dates(cur, lang) + zigzagSuffix(cur),
+            if (cur.started) cur.grade else null, if (cur.started) cur.pct else null, if (cur.started) cs.inProgress else "", null,
+        )
+        for (r in state.finished) {
+            PalmaresRow(
+                cs.challengeNFmt.format(r.index + 1), dates(r, lang) + zigzagSuffix(r) + (if (r.partial) " " + cs.partial else ""),
+                r.grade, r.pct, if (r.pct == null) "—" else "${r.rewardEur} €", r.won,
+            )
+        }
+        state.baseline?.let { b ->
+            PalmaresRow(cs.baselineLabel, dates(b, lang) + (if (b.partial) " " + cs.partial else ""), b.grade, b.pct, "", null)
+        }
+    }
+}
+
+private fun zigzagSuffix(r: ChallengeResult): String =
+    if (!r.started) "" else r.zigzag?.let { " · 🎢 ${cutText(r.ref.cut(it))}" } ?: ""
+
+private fun dates(r: ChallengeResult, lang: Lang): String =
+    "${shortDate(r.startMs, lang)} → ${shortDate(r.endMs - 12 * 3_600_000L, lang)}"
+
+@Composable
+private fun PalmaresRow(title: String, sub: String, grade: ChallengeGrade?, pct: Int?, status: String, won: Boolean?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        ChallengeGradeBadge(grade, 34.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title + (pct?.let { " · $it %" } ?: ""), color = InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(sub, color = InkMuted, fontSize = 11.sp)
+        }
+        if (status.isNotEmpty()) Text(
+            status,
+            color = when (won) { true -> Color(0xFF059669); false -> InkMuted; null -> AccentGreen },
+            fontSize = 12.sp, fontWeight = FontWeight.Black,
+        )
+    }
+}
+
+// ── End of a challenge ─────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun ChallengeCelebrationDialog(c: ChallengeCelebration, onDismiss: () -> Unit) {
+    val cs = challengeStringsFor(LocalLang.current)
+    val r = c.result
+    val pct = r.pct ?: 0
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
+        ) {
+            if (c.won) Confetti(Modifier.fillMaxSize())
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = CardWhite,
+                modifier = Modifier.padding(24.dp).fillMaxWidth(),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .background(
+                            if (c.won) Brush.verticalGradient(listOf(Color(0xFFFFF4CC), CardWhite))
+                            else Brush.verticalGradient(listOf(Color(0xFFEFF3F8), CardWhite)),
+                        )
+                        .padding(horizontal = 22.dp, vertical = 26.dp),
+                ) {
+                    Text(if (c.won) "🏆" else "⏱️", fontSize = 60.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (c.won) cs.wonTitle else cs.lostTitle,
+                        color = if (c.won) GoldBottom else InkPrimary, fontSize = 26.sp, fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center, letterSpacing = 0.5.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    ChallengeGradeBadge(r.grade, 72.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("$pct %", color = InkPrimary, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    if (c.won) Text("+${c.rewardEur} €", color = Color(0xFF059669), fontSize = 40.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    r.zigzag?.let { z ->
+                        val cut = r.ref.cut(z)
+                        Pill("🎢 ${cs.partZigzag} ${cutText(cut)}", if (cut > 0) ZigGoal else InkMuted, size = 13)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (c.totalWonEur > c.rewardEur) {
+                        Pill("💶 " + cs.totalFmt.format(c.totalWonEur), ZigGoal, size = 13)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        cs.nextFmt.format(c.nextIndex + 1, c.topReward),
+                        color = InkMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = if (c.won) GoldBottom else AccentGreen),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) { Text(if (c.won) cs.wonBtn else cs.lostBtn, fontSize = 16.sp, fontWeight = FontWeight.Black) }
+                }
+            }
+        }
+    }
+}
+
+private class ConfettiBit(val x: Float, val phase: Float, val loops: Int, val w: Float, val color: Color, val spin: Float, val drift: Float)
+
+/** Falling confetti. Each piece loops a whole number of times per cycle, so the animation restarts
+ *  without a jump. Pure drawing — no library, no image. */
+@Composable
+private fun Confetti(modifier: Modifier) {
+    val bits = remember {
+        val palette = listOf(Color(0xFFFBBF24), Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFFF43F5E), Color(0xFFA855F7), Color(0xFFF97316))
+        List(70) {
+            ConfettiBit(
+                x = Random.nextFloat(), phase = Random.nextFloat(), loops = 1 + Random.nextInt(3),
+                w = 7f + Random.nextFloat() * 9f, color = palette[Random.nextInt(palette.size)],
+                spin = Random.nextFloat() * 360f, drift = (Random.nextFloat() - 0.5f) * 0.08f,
+            )
+        }
+    }
+    val t by rememberInfiniteTransition(label = "confetti").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t",
+    )
+    Canvas(modifier) {
+        for (b in bits) {
+            val p = (b.phase + t * b.loops) % 1f
+            val y = p * (size.height + 60f) - 30f
+            val x = (b.x + sin((p * 2f * PI).toFloat() + b.phase * 6f) * b.drift) * size.width
+            val w = b.w * density / 2f
+            rotate(b.spin + p * 720f, pivot = Offset(x, y)) {
+                drawRect(b.color, topLeft = Offset(x - w / 2f, y - w / 4f), size = Size(w, w / 2f))
+            }
+        }
+    }
+}
