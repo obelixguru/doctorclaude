@@ -2,7 +2,7 @@ package com.drclaude.data
 
 // ── THE WEEKLY QUIZ ────────────────────────────────────────────────────────────────────────────────
 // Questions at the level of a class test, subject by subject, a new set every week, two weeks per
-// challenge. Everything right over the two weeks adds three points to the challenge, however many
+// challenge. Everything right over the two weeks brings five points out of the hundred, however many
 // questions there are. A missed question is explained (a short lesson), then asked again ONCE, in other
 // words: right, its point is won all the same. Never a third time, and never the same question twice.
 // A wrong answer, or no answer at all, costs nothing: the quiz can only ever help. The questions and the
@@ -75,7 +75,7 @@ object QuizRules {
     const val WEEKS = 2
     const val DAYS = 7
     /** Everything right, over the two weeks. */
-    const val MAX_BONUS = 3.0
+    const val MAX_BONUS = 5.0
     private const val PER_WEEK = MAX_BONUS / WEEKS
 
     private fun share(n: Int, of: QuizWeek): Double = if (of.questions.isEmpty()) 0.0 else PER_WEEK * n / of.questions.size

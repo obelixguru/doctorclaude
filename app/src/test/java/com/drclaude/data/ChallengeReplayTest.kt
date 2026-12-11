@@ -64,7 +64,7 @@ class ChallengeReplayTest {
             " (réf ${f1(r.ref.baseline)}${if (r.ref.measured) "" else " par défaut"}, objectif ${f1(r.ref.target)}, " +
             "baisse ${r.zigzag?.let { (r.ref.cut(it) * 100).roundToInt() } ?: "—"} %) → ${f1(r.zigzagPts)}/${r.rules.zigzag.roundToInt()}")
         println("   insuline: avant ${r.mealsBeforeTotal}/${r.mainMealsTotal} repas · matin ${r.mornings}/${r.morningsDue} · soir ${r.evenings}/${r.eveningsDue} → ${f1(r.insulinPts)}/${r.rules.insulin.roundToInt()}")
-        println("   repas notés: ${f1(r.foodPerDay)} par jour → ${f1(r.mealsPts)}/20 · sport ${r.sportDays} j → ${f1(r.sportPts)}/10")
+        println("   repas notés: ${f1(r.foodPerDay)} par jour → ${f1(r.mealsPts)}/${r.rules.meals.roundToInt()} · sport ${r.sportDays} j → ${f1(r.sportPts)}/10")
         for (d in r.days) {
             if (d == null) { println("   (jour à venir / non lu)"); continue }
             println("   ${d.key}  repas ${d.foodMoments}/${d.mealsExpected}  vrais ${d.evaluatedMeals} dont avant ${d.mealsBefore}  matin ${d.morning ?: "–"} soir ${d.evening ?: "–"}" +
@@ -153,7 +153,7 @@ class ChallengeReplayTest {
         println("── Défi n°2 (${fmt.format(Date(n2s))} → ${fmt.format(Date(n2e - min))}), tout noté + 4 jours de sport :")
         for (cut in listOf(0.0, 0.1, 0.2, 0.3, 0.4, 0.5)) {
             val w = ref * (1 - cut)
-            val pct = e.rulesOf(1).let { it.meals + it.insulin + it.sport + it.zigzag * base.ref.score(w) }.roundToInt()
+            val pct = e.RULES.let { it.meals + it.insulin + it.sport + it.zigzag * base.ref.score(w) }.roundToInt()
             println("   zigzags −${(cut * 100).roundToInt()} % (indice ${f1(w)}) → $pct % ${ChallengeGrade.of(pct).label} ${x.deal.rewardAt(pct)} €")
         }
     }

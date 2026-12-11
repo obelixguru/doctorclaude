@@ -62,8 +62,9 @@ object AppUpdater {
     private const val NOTIF_ID = 4400
     const val ACTION_INSTALL_STATUS = "com.drclaude.UPDATE_INSTALL_STATUS"
 
-    /** On opening the app: at most every 15 min. In the background: every hour. */
-    const val FOREGROUND_EVERY_MS = 15 * 60_000L
+    /** On opening the app: at most once a minute (the announcement is a few hundred bytes). In the
+     *  background: every hour. */
+    const val FOREGROUND_EVERY_MS = 60_000L
     const val BACKGROUND_EVERY_MS = 60 * 60_000L
 
     enum class Failure { NETWORK, CORRUPT, OTHER_KEY, STORAGE, INSTALL }
@@ -90,6 +91,8 @@ object AppUpdater {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
+    /** For the question asked before an installation: the button must not hang on a bad network. */
+    private val quick = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
 
     private val appId get() = BuildConfig.APPLICATION_ID
     private val running get() = BuildConfig.VERSION_CODE
@@ -133,6 +136,32 @@ object AppUpdater {
         if (minIntervalMs > 0 && now - p.getLong(K_LAST_CHECK, 0L) in 0 until minIntervalMs) {
             return@withContext if (_state.value is State.Available) CheckResult.AVAILABLE else CheckResult.SKIPPED
         }
+        when (val a = ask(context, http)) {
+            Answer.Error -> CheckResult.ERROR
+            Answer.Nothing -> { withdraw(context); CheckResult.UP_TO_DATE }
+            is Answer.Newer -> {
+                // Never interrupt a download or an installation of that same version.
+                when (val s = _state.value) {
+                    is State.None, is State.Available -> _state.value = State.Available(a.info)
+                    is State.Failed -> if (s.info != a.info) _state.value = State.Available(a.info)
+                    is State.NeedsPermission -> if (s.info != a.info) _state.value = State.Available(a.info)
+                    is State.Downloading, is State.Installing -> Unit
+                }
+                CheckResult.AVAILABLE
+            }
+        }
+    }
+
+    private sealed interface Answer {
+        data class Newer(val info: UpdateInfo) : Answer
+        data object Nothing : Answer
+        data object Error : Answer
+    }
+
+    /** One question to the server; a usable answer is remembered (never throws, never touches [state]). */
+    private suspend fun ask(context: Context, client: OkHttpClient): Answer = withContext(Dispatchers.IO) {
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
         try {
             // The storage CDN keeps a public file for its max-age, query string or not:
             // 60 s through scripts/publish_update.py, longer when uploaded another way.
@@ -140,34 +169,28 @@ object AppUpdater {
                 .url(UpdateRules.manifestUrl(appId) + "?t=" + now / 60_000L)
                 .header("Cache-Control", "no-cache")
                 .build()
-            http.newCall(req).execute().use { r ->
+            client.newCall(req).execute().use { r ->
                 // Nothing published for this build: storage answers 400/404 "not found".
-                if (r.code == 400 || r.code == 404) {
-                    p.edit().putLong(K_LAST_CHECK, now).apply()
-                    withdraw(context); return@use CheckResult.UP_TO_DATE
+                val body = when {
+                    r.code == 400 || r.code == 404 -> null
+                    r.isSuccessful -> r.body?.string() ?: return@use Answer.Error
+                    else -> return@use Answer.Error
                 }
-                if (!r.isSuccessful) return@use CheckResult.ERROR
-                val body = r.body?.string() ?: return@use CheckResult.ERROR
-                val i = parse(body) ?: return@use CheckResult.ERROR
+                val i = body?.let { parse(it) ?: return@use Answer.Error }
                 p.edit().putLong(K_LAST_CHECK, now).apply()
-                if (!UpdateRules.accept(i, appId, running)) {
-                    withdraw(context); return@use CheckResult.UP_TO_DATE
+                if (i == null || !UpdateRules.accept(i, appId, running)) {
+                    p.edit().remove(K_MANIFEST).apply()
+                    Answer.Nothing
+                } else {
+                    p.edit().putString(K_MANIFEST, body).apply()
+                    Answer.Newer(i)
                 }
-                p.edit().putString(K_MANIFEST, body).apply()
-                // Never interrupt a download or an installation of that same version.
-                when (val s = _state.value) {
-                    is State.None, is State.Available -> _state.value = State.Available(i)
-                    is State.Failed -> if (s.info != i) _state.value = State.Available(i)
-                    is State.NeedsPermission -> if (s.info != i) _state.value = State.Available(i)
-                    is State.Downloading, is State.Installing -> Unit
-                }
-                CheckResult.AVAILABLE
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "check failed", e)
-            CheckResult.ERROR
+            Answer.Error
         }
     }
 
@@ -223,7 +246,8 @@ object AppUpdater {
         p.edit().putInt(K_NOTIFIED, s.info.versionCode).apply()
     }
 
-    /** The button. Download (unless already there and intact), check, install. One at a time. */
+    /** The button. Ask the server which version is the newest NOW (the one on the banner may have been
+     *  replaced since), download it (unless already there and intact), check, install. One at a time. */
     fun start(context: Context) {
         val app = context.applicationContext
         val info = when (val s = _state.value) {
@@ -234,7 +258,16 @@ object AppUpdater {
             else -> return
         }
         if (job?.isActive == true) return
-        job = scope.launch { run(app, info) }
+        job = scope.launch {
+            // Going back was asked for by hand, for that very version: nothing to ask.
+            if (info == back) return@launch run(app, info)
+            _state.value = State.Downloading(info, 0) // the button answers at once
+            when (val a = ask(app, quick)) {
+                is Answer.Newer -> run(app, a.info)
+                Answer.Error -> run(app, info) // not reachable: what was announced is still good
+                Answer.Nothing -> { _state.value = State.None; withdraw(app) }
+            }
+        }
     }
 
     /** Back from Android's "install unknown apps" setting: carry on by itself if it was allowed. */

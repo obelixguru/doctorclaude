@@ -100,9 +100,8 @@ class ChallengeEngineTest {
     private fun data(log: Log, readings: List<GlucoseReading>, from: Long = e.challengeStartMs(-1, cal)) =
         ChallengeData(from, 0L, readings, log.food, log.doses, log.sport, expectsBasal = true)
 
-    /** A day scored with the rules of today (challenge n°2 on), whatever its place in the calendar. */
     private fun day(food: List<ChallengeFood>, doses: List<ChallengeDose>, readings: List<GlucoseReading> = calm(0, 1), basal: Boolean = false, now: Long = at(1, 8)) =
-        e.summarizeDay(0, now, cal, readings, food, doses, emptyList(), basal).under(e.RULES_NOW)
+        e.summarizeDay(0, now, cal, readings, food, doses, emptyList(), basal)
 
     private fun timingOf(doseAt: Long?, mealAt: Long = at(0, 13), readings: List<GlucoseReading> = calm(0, 1)): DoseTiming =
         day(listOf(ChallengeFood(mealAt, 60)), listOfNotNull(doseAt?.let { ChallengeDose(it, false) }), readings).meals.single().timing
@@ -369,46 +368,37 @@ class ChallengeEngineTest {
     }
 
     @Test
-    fun theParts_makeAHundred() {
-        for (r in listOf(e.RULES_FIRST, e.RULES_NOW)) assertEquals(100.0, r.zigzag + r.insulin + r.meals + r.sport, 1e-9)
-        assertEquals(50.0, e.RULES_NOW.zigzag, 1e-9)
+    fun theParts_andTheQuiz_makeAHundred() {
+        assertEquals(listOf(50.0, 20.0, 15.0, 10.0, 5.0), e.RULES.let { listOf(it.zigzag, it.insulin, it.meals, it.sport) } + QuizRules.MAX_BONUS)
+        assertEquals(100.0, e.RULES.total + QuizRules.MAX_BONUS, 1e-9)
     }
 
     @Test
-    fun aChallenge_keepsTheRulesItBeganWith() {
-        assertEquals(e.RULES_FIRST, e.rulesOf(0))
-        assertEquals(e.RULES_NOW, e.rulesOf(1))
-        assertEquals(e.RULES_FIRST, e.rulesOfDay(13))   // the last day of n°1
-        assertEquals(e.RULES_NOW, e.rulesOfDay(14))     // the first one of n°2
-        // Lunch with its insulin before, a forgotten dinner dose, the slow one taken.
-        fun on(dayIdx: Int): ChallengeDay {
+    fun theRunningChallenge_isScoredWithTheSameScaleAsTheNextOnes() {
+        // Two meals noted, lunch with its insulin before, a forgotten dinner dose, the slow one taken.
+        for (dayIdx in listOf(0, 14)) {
             val shift = e.dayStartMs(dayIdx, cal) - e.dayStartMs(0, cal)
-            return e.summarizeDay(dayIdx, at(dayIdx + 1, 8), cal, calm(dayIdx, dayIdx + 1),
+            val d = e.summarizeDay(dayIdx, at(dayIdx + 1, 8), cal, calm(dayIdx, dayIdx + 1),
                 routineFood.map { it.copy(ts = it.ts + shift) }, listOf(slow, lunchDose).map { it.copy(ts = it.ts + shift) }, emptyList(), true)
+            assertEquals(0.8, d.mealScore!!, 1e-9)
+            assertEquals(0.5 * 0.5 + 0.5 * 0.5, d.insulinScore!!, 1e-9)
         }
-        val first = on(0)
-        assertEquals(2.0 / 3, first.mealScore!!, 1e-9)
-        assertEquals(0.75 * 0.5 + 0.25, first.insulinScore!!, 1e-9)   // the evening is not asked for
-        val next = on(14)
-        assertEquals(0.8, next.mealScore!!, 1e-9)
-        assertEquals(0.5 * 0.5 + 0.5 * 0.5, next.insulinScore!!, 1e-9)
     }
 
     @Test
     fun aDayRememberedWithOtherRules_isScoredAgain() {
-        // The days kept on the phone may have been scored with the other set.
+        // The days kept on the phone may have been scored with the scale of an earlier version.
         val log = perfect(0..12)
         val food = log.food.filterIndexed { i, _ -> i % 3 != 0 }   // two meals a day
         val readings = calm(0, 13)
         val days = List(14) { d ->
             if (d > 12) null
-            else e.summarizeDay(d, at(13, 8), cal, readings, food, log.doses, emptyList(), true).under(e.RULES_NOW)
+            else e.summarizeDay(d, at(13, 8), cal, readings, food, log.doses, emptyList(), true).under(e.RULES.copy(insulinBefore = 0.75, mealCredit = listOf(0.0, 1.0 / 3, 2.0 / 3, 1.0)))
         }
         val r = e.aggregate(0, at(13, 8), cal, days, ref50)
-        assertEquals(2.0 / 3, r.days[0]!!.mealScore!!, 1e-9)
-        assertEquals(20.0 * 2 / 3, r.mealsPts!!, 1e-9)
-        assertEquals(40.0, r.zigzagPts!!, 1e-9)
-        assertEquals(0, r.eveningsDue)
+        assertEquals(0.8, r.days[0]!!.mealScore!!, 1e-9)
+        assertEquals(15.0 * 0.8, r.mealsPts!!, 1e-9)
+        assertEquals(50.0, r.zigzagPts!!, 1e-9)
     }
 
     @Test
@@ -565,21 +555,21 @@ class ChallengeEngineTest {
 
     @Test
     fun theZigzagsDecideTheMoney() {
-        // Same zigzags as before: notes alone are 60 % — a C, nothing won.
+        // Same zigzags as before: notes alone are 45 % — nothing won.
         val (same, _) = fortnight(12)
-        assertEquals(60, same.finished.single().pct)
+        assertEquals(45, same.finished.single().pct)
         assertEquals(0, same.totalWonEur)
-        // 37.5 % hyper (−25 %): B+ 20 €.
-        val (bPlus, _) = fortnight(9)
-        assertEquals(80, bPlus.finished.single().pct)
-        assertEquals(20, bPlus.finished.single().rewardEur)
-        // 29 % hyper (−42 %): A 30 €.
-        val (a, _) = fortnight(7)
-        assertEquals(ChallengeGrade.A, a.finished.single().grade)
-        assertEquals(30, a.totalWonEur)
-        // 25 % hyper (halved): A+ 40 €.
+        // 37.5 % hyper (−25 %): B.
+        val (b, _) = fortnight(9)
+        assertEquals(70, b.finished.single().pct)
+        assertEquals(10, b.finished.single().rewardEur)
+        // 29 % hyper (−42 %): B+.
+        val (bPlus, _) = fortnight(7)
+        assertEquals(ChallengeGrade.B_PLUS, bPlus.finished.single().grade)
+        assertEquals(20, bPlus.totalWonEur)
+        // 25 % hyper (halved): A+, even without a quiz.
         val (aPlus, _) = fortnight(6)
-        assertEquals(100, aPlus.finished.single().pct)
+        assertEquals(95, aPlus.finished.single().pct)
         assertEquals(40, aPlus.totalWonEur)
     }
 
@@ -607,7 +597,7 @@ class ChallengeEngineTest {
 
     @Test
     fun aLateEntryThatRaisesTheAmount_isAnnouncedAgain_neverTheOtherWay() {
-        val (st, _) = fortnight(6)                      // 100 % now
+        val (st, _) = fortnight(6)                      // 95 % now
         val now = e.challengeEndMs(0, cal) + 3_600_000L
         val log = perfect(0..13, setOf(1, 4, 8, 11))
         val readings = curve(-14, 0, 12) + curve(0, 14, 6)
@@ -676,7 +666,7 @@ class ChallengeEngineTest {
         val (later, _) = e.update(e.challengeEndMs(1, cal) + 3_600_000L, cal, null, mem2)
         assertEquals(2, later.current.index)
         val ch1 = later.finished.last()
-        assertEquals(100, ch1.pct)
+        assertEquals(95, ch1.pct)
         assertEquals(0.5, ch1.ref.cut(ch1.zigzag!!), 1e-6)
         assertEquals(40, later.totalWonEur)
     }

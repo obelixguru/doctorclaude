@@ -112,22 +112,21 @@ data class ChallengeMeal(
     val peakMgDl: Int?,
 )
 
-/**
- * What each part of the score is worth. A challenge keeps the rules it began with until its last day:
- * a new set only ever applies from the next one on, so that nobody sees their score drop overnight.
- */
+/** What each part of the score is worth. With the quiz ([QuizRules.MAX_BONUS]) they make 100. */
 data class ChallengeRules(
     val zigzag: Double,
     val insulin: Double,
     val meals: Double,
     val sport: Double,
-    /** The share of the insulin part for the doses before the meals; the rest is the daily routine. */
+    /** The share of the insulin part for the doses before the meals; the rest is the daily routine: the
+     *  slow one of the morning and the rapid one of the evening. */
     val insulinBefore: Double,
-    /** Whether the rapid insulin of the evening is part of that routine, next to the slow one. */
-    val evening: Boolean,
     /** What 0, 1, 2 and 3 noted meals are worth. */
     val mealCredit: List<Double>,
 ) {
+    /** Everything but the quiz. */
+    val total: Double get() = zigzag + insulin + meals + sport
+
     fun mealScore(noted: Int, expected: Int): Double? = when {
         noted >= expected -> if (expected == 0 && noted == 0) null else 1.0
         else -> mealCredit[noted] / mealCredit[expected]
@@ -178,7 +177,7 @@ data class ChallengeDay(
             complete && foodMoments == 0 && rapidDoses == 0 -> 0.0  // a whole day with nothing noted
             else -> null                                            // nothing that asked for a meal dose
         }
-        val routine: Double? = listOfNotNull(morning, evening.takeIf { rules.evening }).takeIf { it.isNotEmpty() }
+        val routine: Double? = listOfNotNull(morning, evening).takeIf { it.isNotEmpty() }
             ?.let { l -> l.count { it }.toDouble() / l.size }
         return copy(
             mealScore = rules.mealScore(foodMoments, mealsExpected),
@@ -189,7 +188,7 @@ data class ChallengeDay(
 
     /** The day on its own, for its tile (sport is counted over the whole challenge, not per day). */
     fun dayScore(ref: ChallengeRef): Double? {
-        val r = ChallengeEngine.rulesOfDay(dayIdx)
+        val r = ChallengeEngine.RULES
         var sw = 0.0; var s = 0.0
         mealScore?.let { s += r.meals * it; sw += r.meals }
         insulinScore?.let { s += r.insulin * it; sw += r.insulin }
@@ -238,7 +237,7 @@ data class ChallengeResult(
     val frozen: Boolean = false,
     /** Fewer days than the challenge had could be read (old data no longer served). */
     val partial: Boolean = false,
-    /** The points of the quizzes of these two weeks: on top, already in [pct]. */
+    /** The points of the quizzes of these two weeks, already in [pct]. */
     val quizPts: Double = 0.0,
     /** What it won, once finished. */
     val rewardEur: Int = 0,
@@ -248,8 +247,7 @@ data class ChallengeResult(
     /** The zigzag figure over the challenge: % hyper + 3 × % hypo + 2 × % under 54. */
     val zigzag: Double? get() = ChallengeEngine.weighted(hyperPct, hypoPct, severePct)
 
-    /** The rules this challenge began with. */
-    val rules: ChallengeRules get() = ChallengeEngine.rulesOf(index)
+    val rules: ChallengeRules get() = ChallengeEngine.RULES
 
     // Points per part, out of their weight.
     val mealsPts: Double? get() = mealsAvg?.let { it * rules.meals }
@@ -268,7 +266,7 @@ data class ChallengeResult(
         .takeIf { it.isNotEmpty() }?.let { m -> m.sumOf { it.timing.credit } / m.size }
     val morningsDue: Int get() = scored.count { it.morning != null }
     val mornings: Int get() = scored.count { it.morning == true }
-    val eveningsDue: Int get() = if (rules.evening) scored.count { it.evening != null } else 0
+    val eveningsDue: Int get() = scored.count { it.evening != null }
     val evenings: Int get() = scored.count { it.evening == true }
     /** The main meals, newest first, with their timing and their peak. */
     val mealChecks: List<ChallengeMeal> get() = scored.flatMap { it.meals }.sortedByDescending { it.ts }
@@ -348,20 +346,13 @@ data class ChallengeState(
 object ChallengeEngine {
     const val LENGTH_DAYS = 14
 
-    // The score, out of 100.
-    /** The first challenge: the insulin part is three quarters the doses before the meals, one quarter the slow one. */
-    val RULES_FIRST = ChallengeRules(
-        zigzag = 40.0, insulin = 30.0, meals = 20.0, sport = 10.0,
-        insulinBefore = 0.75, evening = false, mealCredit = listOf(0.0, 1.0 / 3, 2.0 / 3, 1.0),
+    /** The score, out of 100 with the 5 points of the quiz. The zigzags carry half of it, they are what the
+     *  challenge is for. The insulin part is half before the meals, half every morning and every evening; two
+     *  meals a day are nearly everything. One scale for every challenge, the running one included. */
+    val RULES = ChallengeRules(
+        zigzag = 50.0, insulin = 20.0, meals = 15.0, sport = 10.0,
+        insulinBefore = 0.5, mealCredit = listOf(0.0, 0.4, 0.8, 1.0),
     )
-    /** The ones after it: the zigzags carry half of the score, they are what the challenge is for. The insulin part is
-     *  half before the meals, half every morning and every evening; two meals a day are nearly everything. */
-    val RULES_NOW = ChallengeRules(
-        zigzag = 50.0, insulin = 20.0, meals = 20.0, sport = 10.0,
-        insulinBefore = 0.5, evening = true, mealCredit = listOf(0.0, 0.4, 0.8, 1.0),
-    )
-    fun rulesOf(index: Int): ChallengeRules = if (index <= 0) RULES_FIRST else RULES_NOW
-    fun rulesOfDay(dayIdx: Int): ChallengeRules = rulesOf(Math.floorDiv(dayIdx, LENGTH_DAYS))
 
     const val MEALS_PER_DAY = 3
     /** Sport days per challenge for full sport points: two a week. */
@@ -576,7 +567,7 @@ object ChallengeEngine {
             foodMoments = n, mealsExpected = expected, mealScore = null,
             meals = meals, rapidDoses = rapidInDay, morning = morning, evening = evening, insulinScore = null,
             readings = dayR.size, hyperPct = hyper, hypoPct = hypo, severePct = severe, sport = sported,
-        ).under(rulesOfDay(dayIdx))
+        ).under(RULES)
     }
 
     /** A fresh day read with fewer sensor readings than the one remembered (the server serves a few
@@ -598,7 +589,7 @@ object ChallengeEngine {
     /** Score a challenge from its days (null = future, or unknown) against the zigzag yardstick. */
     fun aggregate(index: Int, now: Long, cal: ChallengeCalendar, days: List<ChallengeDay?>, ref: ChallengeRef, quizPts: Double = 0.0): ChallengeResult {
         val bonus = quizPts.coerceIn(0.0, QuizRules.MAX_BONUS)
-        val rules = rulesOf(index)
+        val rules = RULES
         val start = challengeStartMs(index, cal)
         val end = challengeEndMs(index, cal)
         val started = now >= start
@@ -630,8 +621,8 @@ object ChallengeEngine {
         // anything could be noted. A score starts with the first meal (or meal time) to note.
         val pct: Int? = if (meals != null || insulin != null) {
             s += rules.sport * sportScore; w += rules.sport
-            // The quiz comes on top: it can only add, and nothing is asked of who does not play.
-            (s / w * 100 + bonus).roundToInt().coerceIn(0, 100)
+            // The quiz can only add: an unplayed one leaves its 5 points out, a wrong answer costs nothing.
+            (s / w * rules.total + bonus).roundToInt().coerceIn(0, 100)
         } else null
         // A day that has begun but could not be read counts as partial (past days only).
         val todayIdx = dayIdxOf(now, cal)

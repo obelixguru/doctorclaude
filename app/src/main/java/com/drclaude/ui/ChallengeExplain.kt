@@ -93,7 +93,7 @@ private fun pointsColor(pts: Double?, weight: Double): Color = if (pts == null) 
 
 internal fun explainInsulin(r: ChallengeResult, cs: ChallengeStrings) = Explain(
     Lucide.Syringe, cs.partInsulin, points(r.insulinPts, r.rules.insulin), pointsColor(r.insulinPts, r.rules.insulin),
-    if (r.rules.evening) cs.ruleInsulin else cs.ruleInsulinFirst,
+    cs.ruleInsulin,
     insulinDetails(r, cs).map { (_, e) -> ExplainLine(e.title, e.figure.orEmpty(), e.color) },
 )
 
@@ -112,7 +112,7 @@ internal fun explainZigzag(r: ChallengeResult, lang: Lang, cs: ChallengeStrings)
 
 internal fun explainMeals(r: ChallengeResult, lang: Lang, cs: ChallengeStrings) = Explain(
     Lucide.Utensils, cs.partMeals, points(r.mealsPts, r.rules.meals), pointsColor(r.mealsPts, r.rules.meals),
-    if (r.rules.evening) cs.ruleMeals else cs.ruleMealsFirst,
+    cs.ruleMeals,
     listOfNotNull(
         r.foodPerDay?.let { ExplainLine(cs.linePerDay, String.format(localeOf(lang), "%.1f", it)) },
         ExplainLine(cs.lineGoal, "${ChallengeEngine.MEALS_PER_DAY}"),
@@ -125,7 +125,7 @@ internal fun explainSport(r: ChallengeResult, cs: ChallengeStrings) = Explain(
 )
 
 internal fun explainQuiz(r: ChallengeResult, lang: Lang, qs: QuizStrings) =
-    Explain(Lucide.GraduationCap, qs.part, "+${quizPointsText(r.quizPts, lang)} / ${QuizRules.MAX_BONUS.toInt()} pts", QuizInk, qs.rule)
+    Explain(Lucide.GraduationCap, qs.part, "${quizPointsText(r.quizPts, lang)} / ${QuizRules.MAX_BONUS.toInt()} pts", QuizInk, qs.rule)
 
 internal fun explainDay(d: ChallengeDay, r: ChallengeResult, lang: Lang, cs: ChallengeStrings): Explain {
     val score = d.dayScore(r.ref)?.let { (it * 100).roundToInt() }
@@ -140,7 +140,7 @@ internal fun explainDay(d: ChallengeDay, r: ChallengeResult, lang: Lang, cs: Cha
             ExplainLine(cs.partMeals, "${d.foodMoments}"),
             d.evaluatedMeals.takeIf { it > 0 }?.let { ExplainLine(cs.explainBeforeTitle, "${d.mealsBefore}/$it", shareColor(d.mealsBefore, it)) },
             d.morning?.let { dose(cs.explainMorningTitle, it) },
-            d.evening?.takeIf { r.rules.evening }?.let { dose(cs.explainEveningTitle, it) },
+            d.evening?.let { dose(cs.explainEveningTitle, it) },
             d.hyperPct?.let { ExplainLine(cs.lineHyper, pctText(it, lang), ZigHyper) },
             d.hypoPct?.let { hypoLine(it, lang, cs) },
             ExplainLine(cs.partSport, cs.yes, FlatGreen).takeIf { d.sport },

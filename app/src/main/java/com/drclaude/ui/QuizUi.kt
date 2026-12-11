@@ -244,8 +244,10 @@ private fun WeekCard(
             }
             if (expanded) {
                 HorizontalDivider(color = BorderLight)
-                if (!canPlay && w.answered == 0) {
-                    Text(qs.notYet, color = InkMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 15.dp, top = 7.dp))
+                // A parent's phone does not play: it says how far the child is, and what a subject opens on.
+                if (!canPlay) Column(Modifier.padding(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 3.dp)) {
+                    Text(progressText(w, qs), color = InkPrimary, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(qs.touchForSolutions, color = InkMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 }
                 for ((i, cat) in w.cats.withIndex()) {
                     if (i > 0) HorizontalDivider(modifier = Modifier.padding(start = 60.dp, end = 15.dp), color = BorderLight)
@@ -255,6 +257,9 @@ private fun WeekCard(
         }
     }
 }
+
+private fun progressText(w: QuizWeek, qs: QuizStrings): String =
+    if (w.answered == 0) qs.notYet else qs.doneFmt.format(w.answered, w.questions.size)
 
 /** One outline per subject, all of the same family. The orange stands for Valencia. */
 private fun subjectIcon(cat: String): ImageVector = when (cat) {
@@ -508,10 +513,31 @@ private fun QuizEnd(week: QuizWeek, qs: QuizStrings, onEnd: () -> Unit) {
 // ── Reading again ──────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun AnswerLine(icon: ImageVector, text: String, color: Color) {
-    Row(Modifier.padding(vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Icon(icon, null, tint = color, modifier = Modifier.padding(top = 2.dp).size(16.dp))
-        Text(text, color = color, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+private fun AnswerLine(icon: ImageVector, label: String, text: String, color: Color) {
+    Row(Modifier.padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.padding(top = 1.dp).size(16.dp))
+        Column {
+            Text(label, color = InkMuted, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(text, color = color, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** What this page is: the solutions, and whether the questions were answered at all. */
+@Composable
+private fun ReviewHeader(week: QuizWeek, qs: QuizStrings) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+        val cat = week.questions.first().cat
+        Box(Modifier.size(38.dp).background(QuizWash, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+            Icon(subjectIcon(cat), null, tint = QuizInk, modifier = Modifier.size(20.dp))
+        }
+        Column {
+            Text("${qs.solutions} · ${qs.cats[cat] ?: cat}", color = InkPrimary, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black)
+            Text(
+                if (week.left == 0) qs.answeredFmt.format(week.right, week.questions.size) else progressText(week, qs),
+                color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp,
+            )
+        }
     }
 }
 
@@ -522,6 +548,7 @@ private fun QuizReview(week: QuizWeek, lang: Lang, qs: QuizStrings, onEnd: () ->
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        ReviewHeader(week, qs)
         for (q in week.questions) {
             val picked = week.answers[q.id]
             Surface(color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
@@ -529,9 +556,12 @@ private fun QuizReview(week: QuizWeek, lang: Lang, qs: QuizStrings, onEnd: () ->
                     Text(q.q.of(es), color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(6.dp))
                     if (picked != null && picked != q.ok) q.choices.getOrNull(picked)?.let {
-                        AnswerLine(Lucide.Close, it.of(es), ZigHypo)
+                        AnswerLine(Lucide.Close, qs.given, it.of(es), ZigHypo)
                     }
-                    AnswerLine(Lucide.Check, q.choices[q.ok].of(es), if (picked != null) ZigGoal else InkMuted)
+                    AnswerLine(
+                        Lucide.Check, if (picked == q.ok) qs.givenRight else qs.solution, q.choices[q.ok].of(es),
+                        if (picked != null) ZigGoal else InkMuted,
+                    )
                     if (q.why.of(es).isNotBlank()) Text(q.why.of(es), color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                     if (picked != null && picked != q.ok) q.lesson?.let { Spacer(Modifier.height(8.dp)); Foldable(Lucide.Lesson, qs.lesson, it.of(es)) }
                     if (week.hasChance(q)) { Spacer(Modifier.height(8.dp)); Pill(qs.again, ChanceColor, size = 11, icon = Lucide.Again) }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.drclaude.ai.AnalysisService
 import com.drclaude.ai.VoiceInput
 import com.drclaude.data.AlarmEngine
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
         challenge = ChallengeService(ai, meals, QuizService(store), store)
         // A new version already announced shows its banner at once, even offline.
         AppUpdater.restore(this)
+        watchForUpdates()
         applyAiSettings()
         health = HealthConnectManager(this)
         voice = VoiceInput(this)
@@ -945,7 +947,7 @@ class MainActivity : ComponentActivity() {
                             patientName = state.patientName,
                             lang = lang,
                             onBack = { challengeEntry = null },
-                            onRefresh = { challengeTick++ },
+                            onRefresh = { challengeTick++; lookForUpdate() },
                         )
                     } else if (showNotifSettings) {
                         NotificationSettingsScreen(
@@ -991,7 +993,7 @@ class MainActivity : ComponentActivity() {
                             },
                             // Home and advanced History have their own; REPAS / INSULINE / SPORT get
                             // theirs here. Profile auto-saves and has nothing to re-fetch.
-                            onRefresh = if (canRefresh) ({ tabRefresh++ }) else null,
+                            onRefresh = if (canRefresh) ({ tabRefresh++; lookForUpdate() }) else null,
                             onLogout = if (showLogout) {
                                 {
                                     MonitorService.stop(this@MainActivity)
@@ -1044,7 +1046,7 @@ class MainActivity : ComponentActivity() {
                 // refreshManual, not refresh: the automatic path skips a call that lands too soon
                 // after the last one (that spacing is what stops the launch burst earning a 429), and
                 // a button that silently does nothing is worse than a wasted request.
-                onRefresh = { lifecycleScope.launch { repo.refreshManual() } },
+                onRefresh = { lifecycleScope.launch { repo.refreshManual() }; lookForUpdate() },
                 onLogout = {
                     MonitorService.stop(this@MainActivity)
                     ai.stopSpeaking()
@@ -1320,10 +1322,26 @@ class MainActivity : ComponentActivity() {
         // instead of waiting up to a poll cycle: covers opening the app just after the signal
         // came back.
         if (store.token != null) lifecycleScope.launch { repo.refresh() }
-        // A new version on the server? (at most every 15 min) — and back from Android's "allow to
-        // install apps" setting, the update carries on by itself.
-        lifecycleScope.launch { AppUpdater.check(this@MainActivity, AppUpdater.FOREGROUND_EVERY_MS) }
+        // Back from Android's "allow to install apps" setting, the update carries on by itself.
         AppUpdater.onAppResumed(this)
+    }
+
+    /** While the app is on screen: a new version on the server? On every opening, then every 5 min, so that
+     *  the banner is there without anyone looking for it. */
+    private fun watchForUpdates() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    AppUpdater.check(this@MainActivity, AppUpdater.FOREGROUND_EVERY_MS)
+                    delay(5 * 60_000L)
+                }
+            }
+        }
+    }
+
+    /** Every refresh button also asks for a new version of the app. */
+    private fun lookForUpdate() {
+        lifecycleScope.launch { AppUpdater.check(this@MainActivity, 0L) }
     }
 
     override fun onStop() {

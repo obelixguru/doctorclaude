@@ -582,7 +582,7 @@ private fun YouMarker(initial: String, grade: ChallengeGrade?, cs: ChallengeStri
     }
 }
 
-/** The four parts of the score and the quiz on top: a name, its figure, a bar, the points. Every part and
+/** The five parts of the score, the quiz last: a name, its figure, a bar, the points. Every part and
  *  every badge opens on what it means. */
 @Composable
 private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
@@ -631,7 +631,7 @@ private fun PartRow(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                if (bonus) "+${quizPointsText(pts ?: 0.0, LocalLang.current)}" else "${pts?.roundToInt()?.toString() ?: "–"} / ${weight.roundToInt()}",
+                (if (bonus) quizPointsText(pts ?: 0.0, LocalLang.current) else pts?.roundToInt()?.toString() ?: "–") + " / ${weight.roundToInt()}",
                 color = color, fontSize = 14.sp, fontWeight = FontWeight.Black, maxLines = 1,
             )
         }
@@ -654,7 +654,7 @@ private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings
     val r = cur.rules
     cur.insulinAvg?.let { avg ->
         // What is missing, shared between the meals, the mornings and the evenings by what each weighs.
-        val routine = (1 - r.insulinBefore) / (if (r.evening) 2 else 1)
+        val routine = (1 - r.insulinBefore) / 2
         val before = cur.beforeAvg?.let { r.insulinBefore * (1 - it) } ?: 0.0
         val morning = if (cur.morningsDue > 0) routine * (1 - cur.mornings.toDouble() / cur.morningsDue) else 0.0
         val evening = if (cur.eveningsDue > 0) routine * (1 - cur.evenings.toDouble() / cur.eveningsDue) else 0.0
