@@ -1,18 +1,20 @@
 package com.drclaude.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,7 +34,14 @@ import kotlin.math.roundToInt
 // WHAT A FIGURE OF THE CHALLENGE MEANS: touched, every badge of the score and every day opens the same
 // small window — the figure in large, one sentence, then what it is made of.
 
-internal class ExplainLine(val label: String, val value: String, /** Null: a plain figure, neither good nor bad. */ val color: Color? = null)
+internal class ExplainLine(
+    val label: String,
+    val value: String,
+    /** Null: a plain figure, neither good nor bad. */
+    val color: Color? = null,
+    /** What the line opens on, in the same window. */
+    val more: Explain? = null,
+)
 
 internal class Explain(
     val icon: ImageVector,
@@ -53,13 +62,6 @@ private fun shareColor(n: Int, of: Int): Color = if (of > 0) partColor(n.toFloat
 private fun missed(label: String, n: Int) = ExplainLine(label, "$n", FlatRed.takeIf { n > 0 })
 
 private fun hypoLine(pct: Double, lang: Lang, cs: ChallengeStrings) = ExplainLine(cs.lineHypo, pctText(pct, lang), if (pct > 0) ZigHypo else FlatGreen)
-
-/** The badges of the insulin part, each with what it opens on. */
-internal fun insulinDetails(r: ChallengeResult, cs: ChallengeStrings): List<Pair<String, Explain>> = listOfNotNull(
-    (cs.insulinBefore to explainBeforeMeals(r, cs)).takeIf { r.mainMealsTotal > 0 },
-    (cs.insulinMorning to explainMorning(r, cs)).takeIf { r.morningsDue > 0 },
-    (cs.insulinEvening to explainEvening(r, cs)).takeIf { r.eveningsDue > 0 },
-)
 
 private fun explainBeforeMeals(r: ChallengeResult, cs: ChallengeStrings): Explain {
     val counts = r.mealChecks.groupingBy { it.timing }.eachCount()
@@ -94,7 +96,11 @@ private fun pointsColor(pts: Double?, weight: Double): Color = if (pts == null) 
 internal fun explainInsulin(r: ChallengeResult, cs: ChallengeStrings) = Explain(
     Lucide.Syringe, cs.partInsulin, points(r.insulinPts, r.rules.insulin), pointsColor(r.insulinPts, r.rules.insulin),
     cs.ruleInsulin,
-    insulinDetails(r, cs).map { (_, e) -> ExplainLine(e.title, e.figure.orEmpty(), e.color) },
+    listOfNotNull(
+        explainBeforeMeals(r, cs).takeIf { r.mainMealsTotal > 0 },
+        explainMorning(r, cs).takeIf { r.morningsDue > 0 },
+        explainEvening(r, cs).takeIf { r.eveningsDue > 0 },
+    ).map { ExplainLine(it.title, it.figure.orEmpty(), it.color, more = it) },
 )
 
 internal fun explainZigzag(r: ChallengeResult, lang: Lang, cs: ChallengeStrings): Explain {
@@ -120,8 +126,8 @@ internal fun explainMeals(r: ChallengeResult, lang: Lang, cs: ChallengeStrings) 
 )
 
 internal fun explainSport(r: ChallengeResult, cs: ChallengeStrings) = Explain(
-    Lucide.Dumbbell, cs.partSport, points(r.sportPts, r.rules.sport), pointsColor(r.sportPts, r.rules.sport), cs.ruleSport,
-    listOf(ExplainLine(cs.daysNoted, "${r.sportDays}"), ExplainLine(cs.lineGoal, "${ChallengeEngine.SPORT_TARGET}")),
+    Lucide.Dumbbell, cs.partSport, points(r.sportPts, r.rules.sport), pointsColor(r.sportPts, r.rules.sport), cs.ruleSportFmt.format(r.sportPerWeek),
+    listOf(ExplainLine(cs.daysNoted, "${r.sportDays}"), ExplainLine(cs.lineGoal, "${r.sportTarget}")),
 )
 
 internal fun explainQuiz(r: ChallengeResult, lang: Lang, qs: QuizStrings) =
@@ -157,9 +163,13 @@ internal fun explainDay(d: ChallengeDay, r: ChallengeResult, lang: Lang, cs: Cha
     )
 }
 
+/** A line with more to say opens it in the same window; OK or back then returns to the first one. */
 @Composable
-internal fun ExplainDialog(e: Explain, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+internal fun ExplainDialog(first: Explain, onDismiss: () -> Unit) {
+    var more by remember(first) { mutableStateOf<Explain?>(null) }
+    val e = more ?: first
+    val close = { if (more != null) more = null else onDismiss() }
+    Dialog(onDismissRequest = close) {
         Surface(shape = RoundedCornerShape(24.dp), color = CardWhite, modifier = Modifier.fillMaxWidth()) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -178,16 +188,22 @@ internal fun ExplainDialog(e: Explain, onDismiss: () -> Unit) {
                 for ((i, l) in e.lines.withIndex()) {
                     if (i > 0) HorizontalDivider(color = BorderLight)
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth()
+                            .then(l.more?.let { m -> Modifier.clickable(role = Role.Button) { more = m } } ?: Modifier)
+                            .padding(vertical = if (l.more != null) 11.dp else 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(l.color ?: InkDim))
                         Text(l.label.replaceFirstChar { it.uppercase() }, color = InkPrimary, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
-                        Text(l.value, color = l.color?.let { inkOf(it) } ?: InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                        if (l.more != null) {
+                            Pill(l.value, l.color ?: InkMuted, size = 13)
+                            Icon(Lucide.ChevronRight, null, tint = InkDim, modifier = Modifier.size(16.dp))
+                        } else Text(l.value, color = l.color?.let { inkOf(it) } ?: InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Black)
                     }
                 }
                 Button(
-                    onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = FlatGreen),
+                    onClick = close, colors = ButtonDefaults.buttonColors(containerColor = FlatGreen),
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.padding(top = 12.dp).fillMaxWidth().height(48.dp),
                 ) { Text("OK", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black) }
             }

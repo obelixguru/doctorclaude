@@ -88,7 +88,7 @@ class ChallengeReplayTest {
     }
 
     /** The rest of the challenge noted perfectly from [from]: 3 meals with the insulin 10 min before,
-     *  the slow insulin every day, sport on 4 days, at made-up hours; the curve at [hyperOf24]/24 in hyper. */
+     *  the slow insulin every day, sport on enough days, at made-up hours; the curve at [hyperOf24]/24 in hyper. */
     private fun rest(x: Export, from: Long, end: Long, hyperOf24: Int): Export {
         val food = ArrayList(x.food)
         val doses = ArrayList(x.doses)
@@ -102,7 +102,7 @@ class ChallengeReplayTest {
                 val t = s + h * hour
                 if (t > from) { food += ChallengeFood(t, 60); doses += ChallengeDose(t - 10 * min, false) }
             }
-            if (s + 17 * hour > from && sports < 4) { sport += s + 17 * hour; sports++ }
+            if (s + 17 * hour > from && sports < 10) { sport += s + 17 * hour; sports++ }
             d++
         }
         return Export(x.readings + curve(from, end, hyperOf24), food, doses, sport, x.deal)
@@ -131,9 +131,9 @@ class ChallengeReplayTest {
         println("   fin dans ${((cur.endMs - now) / hour)} h · bannière: ${cur.pct ?: "—"} %")
 
         // 2. What the rest of the challenge can still bring: every meal noted with its insulin
-        //    BEFORE, the slow one each day, sport on 4 days — and the zigzags of the coming days…
+        //    BEFORE, the slow one each day, sport on enough days — and the zigzags of the coming days…
         val end = cur.endMs
-        println("── Jusqu'au ${fmt.format(Date(end - min))}, en notant tout (insuline AVANT, lente, 4 jours de sport) :")
+        println("── Jusqu'au ${fmt.format(Date(end - min))}, en notant tout (insuline AVANT, lente, sport) :")
         val ref = base.ref.baseline
         for ((label, h) in listOf(
             "zigzags comme avant" to (24 * ref / 100).roundToInt().coerceIn(0, 24),
@@ -150,7 +150,7 @@ class ChallengeReplayTest {
         // 3. The next challenge whole, at the same effort.
         val n2s = e.challengeStartMs(1, cal)
         val n2e = e.challengeEndMs(1, cal)
-        println("── Défi n°2 (${fmt.format(Date(n2s))} → ${fmt.format(Date(n2e - min))}), tout noté + 4 jours de sport :")
+        println("── Défi n°2 (${fmt.format(Date(n2s))} → ${fmt.format(Date(n2e - min))}), tout noté + sport :")
         for (cut in listOf(0.0, 0.1, 0.2, 0.3, 0.4, 0.5)) {
             val w = ref * (1 - cut)
             val pct = e.RULES.let { it.meals + it.insulin + it.sport + it.zigzag * base.ref.score(w) }.roundToInt()

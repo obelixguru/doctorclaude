@@ -193,18 +193,16 @@ private fun nextStepText(pct: Int, deal: ChallengeDeal, cs: ChallengeStrings): S
     return if (gap == 1) cs.onePointToRewardFmt.format(reward) else cs.pointsToRewardFmt.format(gap, reward)
 }
 
-/** A small rounded label: the one way this page says something in words. With [onClick] it carries the
- *  "i" of what opens an explanation. */
+/** A small rounded label: the one way this page says something in words. */
 @Composable
 internal fun Pill(
     text: String, color: Color, modifier: Modifier = Modifier, solid: Boolean = false, size: Int = 12,
-    icon: ImageVector? = null, onClick: (() -> Unit)? = null,
+    icon: ImageVector? = null,
 ) {
     val ink = if (solid) Color.White else inkOf(color)
     Row(
         modifier.clip(RoundedCornerShape(50)).background(if (solid) color else color.copy(alpha = 0.12f))
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 9.dp, vertical = if (onClick != null) 6.dp else 3.dp),
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size((size + 2).dp))
@@ -212,7 +210,6 @@ internal fun Pill(
             text, color = ink, fontSize = size.sp, fontWeight = FontWeight.Black,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
-        if (onClick != null) Icon(Lucide.Info, null, tint = ink, modifier = Modifier.size((size + 2).dp))
     }
 }
 
@@ -596,8 +593,8 @@ private fun YouMarker(initial: String, grade: ChallengeGrade?, cs: ChallengeStri
     }
 }
 
-/** The five parts of the score, the quiz last: a name, its figure, a bar, the points. Every part and
- *  every badge opens on what it means. */
+/** The five parts of the score, the quiz last: a name, its figure, a bar, the points. Every part
+ *  opens on what it means. */
 @Composable
 private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
     var open by remember { mutableStateOf<Explain?>(null) }
@@ -607,24 +604,16 @@ private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
     Section(cs.scoreTitle) {
         val food = cur.foodPerDay?.let { String.format(localeOf(lang), "%.1f", it) }
         PartRow(Lucide.Activity, cs.partZigzag, cur.zigzag?.let { cutText(cur.ref.cut(it)) }, cur.zigzagPts, r.zigzag, { open = explainZigzag(cur, lang, cs) })
-        PartRow(
-            Lucide.Syringe, cs.partInsulin, null, cur.insulinPts, r.insulin, { open = explainInsulin(cur, cs) },
-            details = insulinDetails(cur, cs).map { (short, e) -> PartDetail("$short ${e.figure}", e.color) { open = e } },
-        )
+        PartRow(Lucide.Syringe, cs.partInsulin, null, cur.insulinPts, r.insulin, { open = explainInsulin(cur, cs) })
         PartRow(Lucide.Utensils, cs.partMeals, food?.let { cs.perDayFmt.format(it) }, cur.mealsPts, r.meals, { open = explainMeals(cur, lang, cs) })
-        PartRow(Lucide.Dumbbell, cs.partSport, cs.sportFmt.format(cur.sportDays), cur.sportPts, r.sport, { open = explainSport(cur, cs) })
+        PartRow(Lucide.Dumbbell, cs.partSport, cs.sportFmt.format(cur.sportDays, cur.sportTarget), cur.sportPts, r.sport, { open = explainSport(cur, cs) })
         PartRow(Lucide.GraduationCap, qs.part, qs.bonus, cur.quizPts, QuizRules.MAX_BONUS, { open = explainQuiz(cur, lang, qs) }, last = true, bonus = true)
     }
 }
 
-private class PartDetail(val text: String, val color: Color, val onClick: () -> Unit)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PartRow(
     icon: ImageVector, title: String, figure: String?, pts: Double?, weight: Double, onExplain: () -> Unit, last: Boolean = false, bonus: Boolean = false,
-    /** What the part is made of, one badge each. */
-    details: List<PartDetail> = emptyList(),
 ) {
     val frac = ((pts ?: 0.0) / weight).toFloat().coerceIn(0f, 1f)
     val color = when { pts == null || (bonus && frac == 0f) -> InkDim; bonus -> QuizColor; else -> partColor(frac) }
@@ -653,9 +642,6 @@ private fun PartRow(
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(TrackGrey)) {
             if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color))
         }
-        if (details.isNotEmpty()) FlowRow(
-            Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) { for (d in details) Pill(d.text, d.color, onClick = d.onClick) }
     }
 }
 
@@ -689,7 +675,7 @@ private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings
     }
     if (quizToWin > 0) add(Tip(Lucide.GraduationCap, qs.tip, max(1, quizToWin.roundToInt()), QuizColor, onQuiz))
     cur.mealsAvg?.let { add(Tip(Lucide.Utensils, cs.tipMeals, (r.meals * (1 - it)).roundToInt())) }
-    add(Tip(Lucide.Dumbbell, cs.tipSportFmt.format(max(1, ChallengeEngine.SPORT_TARGET - cur.sportDays)), (r.sport * (1 - cur.sportScore)).roundToInt()))
+    add(Tip(Lucide.Dumbbell, cs.tipSportFmt.format(cur.sportPerWeek), (r.sport * (1 - cur.sportScore)).roundToInt()))
 }.filter { it.gain >= 1 }.sortedByDescending { it.gain }.take(5)
 
 @Composable

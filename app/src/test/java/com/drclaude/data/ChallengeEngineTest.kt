@@ -77,6 +77,8 @@ class ChallengeEngineTest {
         return out
     }
 
+    private val fiveAWeek = setOf(0, 1, 2, 3, 4, 7, 8, 9, 10, 11)
+
     private data class Log(val food: List<ChallengeFood>, val doses: List<ChallengeDose>, val sport: List<Long>)
 
     private val none = Log(emptyList(), emptyList(), emptyList())
@@ -495,6 +497,20 @@ class ChallengeEngineTest {
     }
 
     @Test
+    fun sport_twoDaysAWeekAtFirst_thenFive_andTodayIsNeverHeldAgainstIt() {
+        fun score(index: Int, sportDays: List<Int>, now: Long): Double {
+            val log = perfect(0..27, sportDays.map { index * 14 + it }.toSet())
+            val days = List(14) { e.summarizeDay(index * 14 + it, now, cal, emptyList(), log.food, log.doses, log.sport, true) }
+            return e.aggregate(index, now, cal, days, ref50).sportScore
+        }
+        assertEquals(1.0, score(0, listOf(1, 4, 8, 11), at(14, 1)), 1e-9)
+        assertEquals(0.4, score(1, listOf(1, 4, 8, 11), at(28, 1)), 1e-9)
+        assertEquals(1.0, score(1, fiveAWeek.toList(), at(28, 1)), 1e-9)
+        // Two days done, both with sport: nothing is lost while the third one is still running.
+        assertEquals(1.0, score(1, listOf(0, 1), at(16, 20)), 1e-9)
+    }
+
+    @Test
     fun noScore_fromTheCurveAlone() {
         // The first morning, 9:00: a night in hyper, nothing to note yet — no "E" before breakfast.
         val d = e.summarizeDay(0, at(0, 9), cal, curve(0, 1, hyperOf24 = 12).filter { it.timestampMs < at(0, 9) }, emptyList(), emptyList(), emptyList(), false)
@@ -546,9 +562,9 @@ class ChallengeEngineTest {
         assertEquals(e.NO_REF, none.current.ref.baseline, 1e-9)
     }
 
-    /** Challenge 1 with every note perfect, 4 sport days, the fortnight before at 50 % hyper. */
+    /** Challenge 1 with every note perfect, sport five days a week, the fortnight before at 50 % hyper. */
     private fun fortnight(hyperOf24: Int): Pair<ChallengeState, ChallengeMemory> {
-        val log = perfect(0..13, setOf(1, 4, 8, 11))
+        val log = perfect(0..13, fiveAWeek)
         val readings = curve(-14, 0, hyperOf24 = 12) + curve(0, 14, hyperOf24 = hyperOf24)
         return e.update(e.challengeEndMs(0, cal) + 3_600_000L, cal, data(log, readings), ChallengeMemory())
     }
@@ -589,7 +605,7 @@ class ChallengeEngineTest {
         assertEquals(1, cel.nextIndex)
         // Seen on this phone: not again.
         val seen = e.markCelebrated(mem, 0, ch1.pct!!)
-        val log = perfect(0..13, setOf(1, 4, 8, 11))
+        val log = perfect(0..13, fiveAWeek)
         val (again, _) = e.update(now + 60_000L, cal, data(log, curve(-14, 0, 12) + curve(0, 14, 6)), seen)
         assertNull(again.celebration)
         assertEquals(40, again.totalWonEur)
@@ -599,7 +615,7 @@ class ChallengeEngineTest {
     fun aLateEntryThatRaisesTheAmount_isAnnouncedAgain_neverTheOtherWay() {
         val (st, _) = fortnight(6)                      // 95 % now
         val now = e.challengeEndMs(0, cal) + 3_600_000L
-        val log = perfect(0..13, setOf(1, 4, 8, 11))
+        val log = perfect(0..13, fiveAWeek)
         val readings = curve(-14, 0, 12) + curve(0, 14, 6)
         // Announced as a loss (60 %), then a win: announced again.
         val (up, _) = e.update(now, cal, data(log, readings), e.markCelebrated(ChallengeMemory(), 0, 60))
@@ -628,7 +644,7 @@ class ChallengeEngineTest {
         assertTrue(frozen.finished.single().frozen)
         assertEquals(10, frozen.totalWonEur)
         // Announced at B, the late entries bring A+: announced again with the new amount.
-        val log = perfect(0..13, setOf(1, 4, 8, 11))
+        val log = perfect(0..13, fiveAWeek)
         val (up, _) = e.update(now, cal, data(log, curve(-14, 0, 12) + curve(0, 14, 6)), mem)
         assertEquals(40, up.celebration!!.rewardEur)
     }
@@ -654,7 +670,7 @@ class ChallengeEngineTest {
     fun aFinishedChallenge_freezesAfterTheGrace_withItsZigzags() {
         val (_, mem) = fortnight(6)
         assertNull(mem.finals[0])
-        val log = perfect(0..13, setOf(1, 4, 8, 11))
+        val log = perfect(0..13, fiveAWeek)
         val readings = curve(-14, 0, 12) + curve(0, 14, 6)
         val (st, mem2) = e.update(e.challengeEndMs(0, cal) + e.GRACE_MS + 60_000L, cal, data(log, readings), mem, quizRead)
         val f = mem2.finals[0]

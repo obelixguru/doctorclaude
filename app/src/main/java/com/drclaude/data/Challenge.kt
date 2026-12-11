@@ -258,6 +258,8 @@ data class ChallengeResult(
     val insulinPts: Double? get() = insulinAvg?.let { it * rules.insulin }
     val zigzagPts: Double? get() = zigzagScore?.let { it * rules.zigzag }
     val sportPts: Double get() = sportScore * rules.sport
+    val sportPerWeek: Int get() = ChallengeEngine.sportPerWeek(index)
+    val sportTarget: Int get() = sportPerWeek * ChallengeEngine.LENGTH_DAYS / 7
 
     private val scored: List<ChallengeDay> get() = days.filterNotNull()
     val completeDays: Int get() = scored.count { it.complete }
@@ -367,8 +369,9 @@ object ChallengeEngine {
     )
 
     const val MEALS_PER_DAY = 3
-    /** Sport days per challenge for full sport points: two a week. */
-    const val SPORT_TARGET = 4
+    /** Sport days a week for full sport points: two in the first challenge, five from the next one on. A goal
+     *  never moves while its challenge is running. */
+    fun sportPerWeek(index: Int): Int = if (index <= 0) 2 else 5
     /** A finished challenge stays open this long for a late entry (yesterday's dinner noted this
      *  morning), then its result is frozen. It can only ever go UP during the grace: an amount
      *  already announced is never taken back. */
@@ -620,9 +623,9 @@ object ChallengeEngine {
         val severe = if (totalR > 0) read.sumOf { (it.severePct ?: 0.0) * it.readings } / totalR else null
         val zig = weighted(hyper, hypo, severe)?.let { ref.score(it) }
         val sportDays = known.count { it.sport }
-        val elapsed = ((now - start).toDouble() / (end - start)).coerceIn(0.0, 1.0)
-        val sportExpected = SPORT_TARGET * elapsed
-        // Benefit of the doubt at the start: no sport on day 1 is not yet a missed week.
+        // Over the finished days alone: today can still be a sport day.
+        val daysDone = (dayIdxOf(now, cal) - index * LENGTH_DAYS).coerceIn(0, LENGTH_DAYS)
+        val sportExpected = sportPerWeek(index) * daysDone / 7.0
         val sportScore = if (sportDays == 0) (1.0 - sportExpected).coerceIn(0.0, 1.0)
         else min(1.0, sportDays / max(1.0, sportExpected))
         var w = 0.0; var s = 0.0
@@ -783,7 +786,7 @@ object ChallengeEngine {
         started = true, finished = true, days = List(LENGTH_DAYS) { null }, ref = ref,
         mealsAvg = null, insulinAvg = null,
         hyperPct = f.hyperPct, hypoPct = f.hypoPct, severePct = f.severePct,
-        zigzagScore = ChallengeEngine.weighted(f.hyperPct, f.hypoPct, f.severePct)?.let { ref.score(it) }, sportDays = 0, sportExpected = SPORT_TARGET.toDouble(), sportScore = 0.0,
+        zigzagScore = ChallengeEngine.weighted(f.hyperPct, f.hypoPct, f.severePct)?.let { ref.score(it) }, sportDays = 0, sportExpected = 0.0, sportScore = 0.0,
         pct = f.pct, grade = ChallengeGrade.of(f.pct), frozen = true, partial = f.partial,
     )
 }
