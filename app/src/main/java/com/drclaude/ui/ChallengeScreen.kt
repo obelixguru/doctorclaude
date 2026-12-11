@@ -45,7 +45,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -186,10 +187,12 @@ fun ChallengeGradeBadge(grade: ChallengeGrade?, size: Dp, /** On a card of its o
     }
 }
 
-/** What is left to the next step that pays: "+6 pts → 20 €" (null at the top, or without a score). */
-private fun nextStepText(pct: Int?, deal: ChallengeDeal, cs: ChallengeStrings): String? {
-    val up = pct?.let { ChallengeGrade.nextUp(it) } ?: return null
-    return cs.nextStepFmt.format(up.minPct - pct, deal.rewardOf(up))
+/** Remaining score and reward for the next paying grade. At the top there is no next grade. */
+private fun nextStepText(pct: Int, deal: ChallengeDeal, cs: ChallengeStrings): String? {
+    val next = ChallengeGrade.nextUp(pct) ?: return null
+    val gap = next.minPct - pct
+    val reward = deal.rewardOf(next)
+    return if (gap == 1) cs.onePointToRewardFmt.format(reward) else cs.pointsToRewardFmt.format(gap, reward)
 }
 
 /** A small rounded label: the one way this page says something in words. */
@@ -436,8 +439,6 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
     val pct = cur.pct.takeIf { cur.started }
     val grade = cur.grade.takeIf { cur.started }
     val tone = challengeGradeColor(grade)
-    val next = pct?.let { ChallengeGrade.nextUp(it) }
-    val hasReward = grade?.onPodium == true
     val time = when {
         cur.finished -> cs.finished
         !cur.started -> cs.startsOnFmt.format(shortDate(cur.startMs, lang))
@@ -460,43 +461,36 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(19.dp)) {
                     val dialSize = 94.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.45f)
-                    Box(Modifier.size(dialSize).semantics(mergeDescendants = true) {}, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(dialSize).clearAndSetSemantics {
+                            if (grade != null) contentDescription = cs.gradeFmt.format(grade.label)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         ScoreArc(pct, tone, 7.dp, Modifier.matchParentSize())
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                buildAnnotatedString {
-                                    append(pct?.toString() ?: "–")
-                                    if (pct != null) withStyle(SpanStyle(fontSize = 15.sp, letterSpacing = 0.sp)) { append(" %") }
-                                },
-                                color = InkPrimary, fontSize = 31.sp, lineHeight = 34.sp, letterSpacing = (-1.5).sp, fontWeight = FontWeight.Black,
-                            )
-                            if (grade != null) Text(cs.gradeFmt.format(grade.label), color = inkOf(tone), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Text(
+                            grade?.label ?: "–", color = tone, fontWeight = FontWeight.Black,
+                            fontSize = if ((grade?.label?.length ?: 0) > 1) 39.sp else 46.sp,
+                            lineHeight = 50.sp, letterSpacing = (-1).sp, maxLines = 1,
+                        )
                     }
                     Column(Modifier.weight(1f)) {
-                        val label = when {
-                            cur.finished && hasReward -> cs.rewardWon
-                            cur.finished -> cs.finished
-                            hasReward -> cs.inSight.replaceFirstChar { it.uppercase() }
-                            next != null -> "${cs.nextLevel} · ${next.label}"
-                            else -> cs.nextLevel
+                        Text(cs.scoreLabel, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            buildAnnotatedString {
+                                append(pct?.toString() ?: "–")
+                                if (pct != null) withStyle(SpanStyle(fontSize = 23.sp, letterSpacing = 0.sp)) { append(" %") }
+                            },
+                            color = InkPrimary, fontSize = 34.sp, lineHeight = 39.sp,
+                            letterSpacing = (-1).sp, fontWeight = FontWeight.Black,
+                        )
+                        if (!cur.finished && grade?.onPodium == true) {
+                            Text(cs.rewardInSightFmt.format(deal.rewardOf(grade)), color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp)
                         }
-                        Text(label, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-                        val reward = when {
-                            cur.finished -> cur.rewardEur
-                            hasReward -> deal.rewardOf(grade)
-                            else -> deal.rewardOf(next ?: ChallengeGrade.TARGET)
-                        }
-                        Text("$reward €", color = InkPrimary, fontSize = 30.sp, lineHeight = 35.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Black)
                         val hint = when {
-                            cur.finished -> null
+                            cur.finished -> cs.finalRewardFmt.format(cur.rewardEur)
                             pct == null -> cs.noScoreYet
-                            hasReward -> nextStepText(pct, deal, cs)
-                            next != null -> {
-                                val gap = next.minPct - pct
-                                if (gap == 1) cs.onePointLeft else cs.gapFmt.format(gap)
-                            }
-                            else -> null
+                            else -> nextStepText(pct, deal, cs)
                         }
                         if (hint != null) Text(hint, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp)
                     }
