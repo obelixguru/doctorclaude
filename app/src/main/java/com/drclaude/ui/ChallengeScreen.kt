@@ -21,13 +21,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -35,10 +38,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -87,12 +94,7 @@ import kotlin.random.Random
 // What the steps win comes from the challenge settings, on the server: nothing to show without it.
 
 //
-// Every colour is flat (the Flat… tones of the theme). The card of the score takes the one of its grade
-// ([challengeGradeColor]), like its badge: green when it pays, orange, then red. The steps keep their own,
-// whatever the score: green, then bronze, silver, and gold — the one gradient of the page.
-
-private val NotStarted = Color(0xFF334155)
-private val TrophyWash = Color(0xFFFEF9E7)
+// The dial and grade use the score colour. The reward steps keep their green, bronze, silver and gold.
 internal val TrackGrey = Color(0xFFEEF2F6)
 // The zigzag colours: hyper time, hypo time (×3), the line of before, the goal line.
 private val ZigHyper = FlatOrange
@@ -124,6 +126,15 @@ internal fun localeOf(lang: Lang): Locale = if (lang == Lang.ES) Locale.forLangu
 
 internal fun shortDate(ms: Long, lang: Lang): String = SimpleDateFormat("d MMM", localeOf(lang)).format(Date(ms))
 
+/** End is exclusive. Within one month, only the last day needs its month written out. */
+internal fun shortRange(startMs: Long, endMs: Long, lang: Lang): String {
+    val first = Calendar.getInstance().apply { timeInMillis = startMs }
+    val last = Calendar.getInstance().apply { timeInMillis = endMs - 1 }
+    val sameMonth = first.get(Calendar.YEAR) == last.get(Calendar.YEAR) && first.get(Calendar.MONTH) == last.get(Calendar.MONTH)
+    val from = if (sameMonth) first.get(Calendar.DAY_OF_MONTH).toString() else shortDate(startMs, lang)
+    return "$from – ${shortDate(last.timeInMillis, lang)}"
+}
+
 /** "37 %" / "4,6 %": one decimal under 10 %, where a single point still matters (the hypos). */
 private fun pctText(v: Double, lang: Lang): String =
     if (v < 10.0) String.format(localeOf(lang), "%.1f %%", v) else "${v.roundToInt()} %"
@@ -141,6 +152,7 @@ internal fun leftText(ms: Long, cs: ChallengeStrings): String {
     val h = (totalMin % 1440) / 60
     val m = totalMin % 60
     return when {
+        d > 0 && h == 0L -> cs.wholeDaysFmt.format(d)
         d > 0 -> cs.leftDaysFmt.format(d, h)
         h > 0 -> cs.leftHoursFmt.format(h, m)
         else -> cs.leftMinutesFmt.format(m)
@@ -174,17 +186,6 @@ fun ChallengeGradeBadge(grade: ChallengeGrade?, size: Dp, /** On a card of its o
     }
 }
 
-/** Thin bar: score so far, with a tick where the first paying step starts. */
-@Composable
-private fun TargetTrack(pct: Int?, color: Color, height: Dp, track: Color = TrackGrey, tick: Color = InkPrimary.copy(alpha = 0.45f)) {
-    Box(Modifier.fillMaxWidth().height(height).background(track)) {
-        if (pct != null && pct > 0) Box(Modifier.fillMaxWidth(pct / 100f).fillMaxHeight().background(color))
-        Box(Modifier.fillMaxWidth(ChallengeGrade.TARGET.minPct / 100f).fillMaxHeight()) {
-            Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(tick))
-        }
-    }
-}
-
 /** What is left to the next step that pays: "+6 pts → 20 €" (null at the top, or without a score). */
 private fun nextStepText(pct: Int?, deal: ChallengeDeal, cs: ChallengeStrings): String? {
     val up = pct?.let { ChallengeGrade.nextUp(it) } ?: return null
@@ -209,6 +210,9 @@ fun ChallengeBanner(
     deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean,
     /** Out of range on the child's phone: the page does not open, a tap says why. */
     lock: ChallengeLock? = null,
+    quiz: QuizBook = QuizBook(),
+    canPlay: Boolean = false,
+    onQuizClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var showLock by remember { mutableStateOf(false) }
@@ -227,54 +231,58 @@ fun ChallengeBanner(
     val endMs = ChallengeEngine.challengeEndMs(liveIdx, days)
     val pct = if (!started || (state != null && cur == null)) null else cur?.pct ?: lastPct
     val grade = pct?.let { ChallengeGrade.of(it) }
-    val onPodium = grade?.onPodium == true
     val tone = challengeGradeColor(grade)
+    val qs = quizStringsFor(lang)
+    val remaining = leftText((if (started) endMs else startMs) - now, cs)
+    val toPlay = if (started && canPlay) quiz.of(liveIdx).sumOf { it.toPlay } else 0
+    val detail = when {
+        lock != null -> cs.pause.replaceFirstChar { it.uppercase() }
+        !started -> cs.startsOnFmt.format(shortDate(startMs, lang))
+        pct == null -> if (cur == null || loading) cs.bannerLoading else cs.noScoreYet
+        grade?.onPodium == true -> "$pct % · ${deal.rewardOf(grade)} €"
+        else -> "$pct %"
+    }
+    fun open(action: () -> Unit) { if (lock != null) showLock = true else action() }
+
     Surface(
-        color = if (onPodium) lerp(CardWhite, tone, 0.10f) else CardWhite,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (onPodium) tone.copy(alpha = 0.45f) else BorderLight),
-        modifier = Modifier.fillMaxWidth().clickable { if (lock != null) showLock = true else onClick() },
+        color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.weight(1f).clickable(role = Role.Button) { open(onClick) }
+                    .heightIn(min = 52.dp).padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                if (pct != null) ChallengeGradeBadge(grade, 32.dp)
-                else Box(Modifier.size(32.dp).clip(CircleShape).background(TrophyWash), contentAlignment = Alignment.Center) {
-                    Text("🏆", fontSize = 16.sp)
-                }
-                Spacer(Modifier.width(9.dp))
-                if (pct == null) {
-                    Text(
-                        cs.bannerTitleFmt.format(deal.topReward), color = InkPrimary, fontSize = 13.sp,
-                        fontWeight = FontWeight.Black, maxLines = 1,
-                    )
-                } else if (onPodium) {
-                    Text("${medalOf(grade)} ${deal.rewardOf(grade)} €", color = tone, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                } else {
-                    Text("$pct %", color = tone, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                }
-                Spacer(Modifier.width(8.dp))
-                // The one thing to know: what is missing for the next amount.
-                Box(Modifier.weight(1f)) {
-                    val hint = when {
-                        pct != null -> nextStepText(pct, deal, cs)
-                        !started -> null
-                        cur == null || loading -> cs.bannerLoading
-                        else -> cs.noScoreYet
+                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                    if (grade == null) Icon(Icons.Outlined.EmojiEvents, null, tint = InkMuted, modifier = Modifier.size(21.dp))
+                    else {
+                        ScoreArc(pct, tone, 3.dp, Modifier.matchParentSize())
+                        Text(grade.label, color = InkPrimary, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Black)
                     }
-                    if (lock != null) Pill("🔒 ${cs.pause}", FlatRed)
-                    else if (hint != null) Pill(hint, if (pct != null) AccentGreen else InkMuted)
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "⏳ " + leftText((if (started) endMs else startMs) - now, cs),
-                    color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkDim, modifier = Modifier.size(18.dp))
+                Column {
+                    val title = if (started) cs.challengeNFmt.format(liveIdx + 1) else cs.bannerTitleFmt.format(deal.topReward)
+                    Text(title, color = InkPrimary, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(if (started) "$detail  ·  $remaining" else detail, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                }
             }
-            TargetTrack(pct, tone, 4.dp)
+            Box(
+                Modifier.clickable(role = Role.Button) { open(onQuizClick ?: onClick) }.heightIn(min = 52.dp)
+                    .padding(start = 4.dp, end = 9.dp), contentAlignment = Alignment.Center,
+            ) {
+                val ink = if (lock != null) InkMuted else QuizInk
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(if (lock != null) TrackGrey else QuizWash)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(if (lock != null) Icons.Outlined.Lock else Icons.Outlined.Style, null, tint = ink, modifier = Modifier.size(15.dp))
+                    Text(qs.tabQuiz, color = ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                    if (lock == null && toPlay > 0) QuizCount(toPlay, qs)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = ink, modifier = Modifier.size(15.dp))
+                }
+            }
         }
     }
 }
@@ -332,6 +340,7 @@ fun ChallengeScreen(
     lang: Lang,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    initialTab: ChallengeTab = ChallengeTab.CHALLENGE,
 ) {
     val s = LocalStrings.current
     val cs = challengeStringsFor(lang)
@@ -340,7 +349,9 @@ fun ChallengeScreen(
     val initial = patientName.trim().firstOrNull()?.uppercase() ?: "🙂"
     val deal = quiz.deal ?: return
     val calendar = remember(deal) { ChallengeCalendar(deal, java.util.TimeZone.getDefault()) }
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    var subject by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeSubject = { subject = null; onQuizClosed() }
     val weeks = quiz.of(max(0, ChallengeEngine.challengeIndexAt(now, calendar)))
     val toPlay = if (canPlay) weeks.sumOf { it.toPlay } else 0
 
@@ -350,11 +361,11 @@ fun ChallengeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SquareButton(onBack) {
+            SquareButton(if (tab == ChallengeTab.QUIZ && subject != null) closeSubject else onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.back, tint = InkPrimary, modifier = Modifier.size(20.dp))
             }
             Text(
-                cs.screenTitle, color = InkPrimary, fontSize = 20.sp, maxLines = 1, fontWeight = FontWeight.Black,
+                cs.screenTitle, color = InkPrimary, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 2, fontWeight = FontWeight.Black,
                 letterSpacing = 1.sp, modifier = Modifier.weight(1f),
             )
             SquareButton({ if (!loading) onRefresh() }) {
@@ -362,9 +373,12 @@ fun ChallengeScreen(
                 else Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = InkPrimary, modifier = Modifier.size(18.dp))
             }
         }
-        ChallengeTabs(tab, toPlay, quizStringsFor(lang)) { tab = it }
-        if (tab == 1) {
-            QuizTab(calendar, weeks, now, canPlay, loading, lang, onAnswer, onQuizClosed)
+        ChallengeTabs(tab, toPlay, quizStringsFor(lang)) {
+            if (it != tab && subject != null) closeSubject()
+            tab = it
+        }
+        if (tab == ChallengeTab.QUIZ) {
+            QuizTab(calendar, weeks, now, canPlay, loading, lang, subject, { subject = it }, onAnswer, closeSubject)
             return@Column
         }
         Column(
@@ -383,7 +397,7 @@ fun ChallengeScreen(
                 StepsCard(cur, state.deal, initial, cs)
                 if (cur.started) {
                     ScoreCard(cur, lang, cs)
-                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { tab = 1 }
+                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { tab = ChallengeTab.QUIZ }
                     ZigzagCard(cur, state.deal, lang, cs)
                     MealsCard(cur.mealChecks, proof, lang, cs)
                     DaysCard(cur, state.deal, now, cs)
@@ -419,82 +433,92 @@ internal fun Section(title: String, trailing: (@Composable () -> Unit)? = null, 
 
 @Composable
 private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang: Lang, cs: ChallengeStrings) {
-    val grade = if (cur.started) cur.grade else null
-    val pct = if (cur.started) cur.pct else null
-    val onPodium = grade?.onPodium == true
-    val ground = if (grade != null) challengeGradeColor(grade) else NotStarted
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(ground)) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val pct = cur.pct.takeIf { cur.started }
+    val grade = cur.grade.takeIf { cur.started }
+    val tone = challengeGradeColor(grade)
+    val next = pct?.let { ChallengeGrade.nextUp(it) }
+    val hasReward = grade?.onPodium == true
+    val time = when {
+        cur.finished -> cs.finished
+        !cur.started -> cs.startsOnFmt.format(shortDate(cur.startMs, lang))
+        else -> cs.endsInFmt.format(leftText(cur.endMs - now, cs))
+    }
+    Surface(
+        color = CardWhite, border = BorderStroke(1.dp, BorderLight), shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 17.dp, vertical = 15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        cs.challengeNFmt.format(cur.index + 1), color = Color.White,
-                        fontSize = 14.sp, fontWeight = FontWeight.Black,
-                    )
-                    Text(dates(cur, lang), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(cs.challengeNFmt.format(cur.index + 1), color = InkPrimary, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(shortRange(cur.startMs, cur.endMs, lang), color = InkMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                Pill(
-                    when {
-                        cur.finished -> cs.finished
-                        !cur.started -> cs.startsOnFmt.format(shortDate(cur.startMs, lang))
-                        else -> "⏳ " + leftText(cur.endMs - now, cs)
-                    },
-                    Color.White.copy(alpha = 0.18f), solid = true,
-                )
+                Icon(Icons.Outlined.Schedule, null, tint = InkMuted, modifier = Modifier.size(15.dp))
+                Text(time, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
             }
             if (cur.started) {
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // The score is the biggest thing on the card; its grade sits beside it, small.
-                    Text(
-                        buildAnnotatedString {
-                            append(pct?.toString() ?: "–")
-                            if (pct != null) withStyle(SpanStyle(fontSize = 30.sp, letterSpacing = 0.sp)) { append(" %") }
-                        },
-                        color = Color.White, fontSize = 64.sp, lineHeight = 68.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Black, maxLines = 1,
-                    )
-                    if (grade != null) {
-                        Spacer(Modifier.width(10.dp))
-                        ChallengeGradeBadge(grade, 34.dp, onColor = true)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+                    val dialSize = 94.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.45f)
+                    Box(Modifier.size(dialSize).semantics(mergeDescendants = true) {}, contentAlignment = Alignment.Center) {
+                        ScoreArc(pct, tone, 7.dp, Modifier.matchParentSize())
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                buildAnnotatedString {
+                                    append(pct?.toString() ?: "–")
+                                    if (pct != null) withStyle(SpanStyle(fontSize = 15.sp, letterSpacing = 0.sp)) { append(" %") }
+                                },
+                                color = InkPrimary, fontSize = 31.sp, lineHeight = 34.sp, letterSpacing = (-1.5).sp, fontWeight = FontWeight.Black,
+                            )
+                            if (grade != null) Text(cs.gradeFmt.format(grade.label), color = inkOf(tone), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        if (onPodium && grade != null) {
-                            Text("${medalOf(grade)} ${deal.rewardOf(grade)} €", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                            Text(cs.inSight, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Column(Modifier.weight(1f)) {
+                        val label = when {
+                            cur.finished && hasReward -> cs.rewardWon
+                            cur.finished -> cs.finished
+                            hasReward -> cs.inSight.replaceFirstChar { it.uppercase() }
+                            next != null -> "${cs.nextLevel} · ${next.label}"
+                            else -> cs.nextLevel
                         }
-                        val line = if (pct == null) cs.noScoreYet else nextStepText(pct, deal, cs)
-                        if (line != null) {
-                            if (onPodium) Spacer(Modifier.height(5.dp))
-                            Pill(line, Color.White.copy(alpha = 0.22f), solid = true)
+                        Text(label, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                        val reward = when {
+                            cur.finished -> cur.rewardEur
+                            hasReward -> deal.rewardOf(grade)
+                            else -> deal.rewardOf(next ?: ChallengeGrade.TARGET)
                         }
+                        Text("$reward €", color = InkPrimary, fontSize = 30.sp, lineHeight = 35.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Black)
+                        val hint = when {
+                            cur.finished -> null
+                            pct == null -> cs.noScoreYet
+                            hasReward -> nextStepText(pct, deal, cs)
+                            next != null -> {
+                                val gap = next.minPct - pct
+                                if (gap == 1) cs.onePointLeft else cs.gapFmt.format(gap)
+                            }
+                            else -> null
+                        }
+                        if (hint != null) Text(hint, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                HeroScale(pct, ground)
             }
         }
     }
 }
 
-/** The score on a scale with the steps that pay marked (B 70, B+ 80, A 90, A+ 95). [ground] is the card's own colour. */
 @Composable
-private fun HeroScale(pct: Int?, ground: Color) {
-    val labelColor = Color.White.toArgb()
-    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
-        val barH = 12.dp.toPx()
-        val round = CornerRadius(barH / 2)
-        val filled = if (pct != null && pct > 0) (size.width * (pct / 100f)).coerceAtLeast(barH) else 0f
-        drawRoundRect(Color.White.copy(alpha = 0.25f), size = Size(size.width, barH), cornerRadius = round)
-        if (filled > 0f) drawRoundRect(Color.White, size = Size(filled, barH), cornerRadius = round)
-        val paint = android.graphics.Paint().apply {
-            color = labelColor; textSize = 11.sp.toPx(); isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
-            isFakeBoldText = true
-        }
-        for (g in ChallengeGrade.PAYING) {
-            val x = size.width * (g.minPct / 100f)
-            drawLine(if (x < filled) ground else Color.White, Offset(x, 0f), Offset(x, barH), strokeWidth = 2.dp.toPx())
-            drawContext.canvas.nativeCanvas.drawText(g.label, x, barH + 14.dp.toPx(), paint)
+private fun ScoreArc(pct: Int?, tone: Color, width: Dp, modifier: Modifier) {
+    Canvas(modifier) {
+        val stroke = width.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        drawCircle(lerp(CardWhite, tone, 0.15f), radius, style = Stroke(stroke))
+        val progress = (pct ?: 0).coerceIn(0, 100)
+        if (progress > 0) {
+            drawArc(
+                tone, -90f, 360f * progress / 100f, useCenter = false,
+                topLeft = Offset(center.x - radius, center.y - radius), size = Size(radius * 2, radius * 2),
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
         }
     }
 }
@@ -610,7 +634,7 @@ private fun PartRow(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                if (bonus) "+${halfText(pts ?: 0.0)}" else "${pts?.roundToInt()?.toString() ?: "–"} / ${weight.roundToInt()}",
+                if (bonus) "+${quizPointsText(pts ?: 0.0, LocalLang.current)}" else "${pts?.roundToInt()?.toString() ?: "–"} / ${weight.roundToInt()}",
                 color = color, fontSize = 14.sp, fontWeight = FontWeight.Black, maxLines = 1,
             )
         }

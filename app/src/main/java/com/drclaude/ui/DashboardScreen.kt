@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.drclaude.data.AlertKind
 import com.drclaude.data.ChallengeDeal
 import com.drclaude.data.ChallengeState
+import com.drclaude.data.QuizBook
 import com.drclaude.data.GlucoseAlert
 import com.drclaude.data.GlucoseReading
 import com.drclaude.data.Trend
@@ -130,6 +131,9 @@ fun DashboardScreen(
     challengeLoading: Boolean = false,
     challengeLock: com.drclaude.data.ChallengeLock? = null,
     onOpenChallenge: () -> Unit = {},
+    challengeQuiz: QuizBook = QuizBook(),
+    canPlayQuiz: Boolean = false,
+    onOpenQuiz: () -> Unit = onOpenChallenge,
 ) {
     val s = LocalStrings.current
     val bgS = bgStringsFor(lang)
@@ -197,7 +201,12 @@ fun DashboardScreen(
         // The challenge is a motivation, not a safety signal: it steps aside while an alarm rings, so
         // the low/high banner and the big number keep the top of the screen to themselves.
         if (challengeDeal != null && !alert.isUrgent) {
-            item { ChallengeBanner(challengeDeal, challenge, challengeLastPct, challengeLoading, challengeLock, onOpenChallenge) }
+            item {
+                ChallengeBanner(
+                    challengeDeal, challenge, challengeLastPct, challengeLoading, challengeLock,
+                    quiz = challengeQuiz, canPlay = canPlayQuiz, onQuizClick = onOpenQuiz, onClick = onOpenChallenge,
+                )
+            }
         }
         item { DeviceStatusRow(lastUpdateMs, signalStale) }
         item { CurrentReadingCard(current, lastUpdateMs, now, c1, c2, serverAvg, onOpenHistory, sensorExpired, bgS.sensorExpiredTitle, bgS.sensorExpiredSub, bgS) }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,7 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,7 +28,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +47,7 @@ import com.drclaude.data.QuizQuestion
 import com.drclaude.data.QuizRules
 import com.drclaude.data.QuizWeek
 import com.drclaude.ui.theme.*
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import kotlin.math.max
@@ -44,32 +58,50 @@ import kotlin.math.max
 // answered can be read again, never changed. Nothing here can take a point away, and nothing says
 // otherwise: no timer, no "lost".
 
+enum class ChallengeTab { CHALLENGE, QUIZ }
+
 internal val QuizColor = FlatViolet
+internal val QuizWash = lerp(CardWhite, QuizColor, 0.11f)
+internal val QuizInk = lerp(QuizColor, InkPrimary, 0.32f)
 /** A second chance waiting. */
 private val ChanceColor = FlatOrange
 
-/** "3,5" / "4". */
-internal fun halfText(v: Double): String =
-    String.format(java.util.Locale.FRANCE, "%.1f", v).removeSuffix(",0")
+/** Even a single correct answer can earn less than a tenth of a point. */
+internal fun quizPointsText(value: Double, lang: Lang): String =
+    NumberFormat.getNumberInstance(localeOf(lang)).apply { maximumFractionDigits = 2 }.format(value)
 
 @Composable
-internal fun ChallengeTabs(tab: Int, toPlay: Int, cs: QuizStrings, onTab: (Int) -> Unit) {
+internal fun QuizCount(count: Int, qs: QuizStrings) {
+    val quantity = if (count == 1) qs.oneQuestion else qs.questionsFmt.format(count)
+    val spoken = qs.remainingFmt.format(quantity)
+    Text(
+        "$count", color = QuizInk, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clearAndSetSemantics { contentDescription = spoken }
+            .background(lerp(CardWhite, QuizColor, 0.19f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
+internal fun ChallengeTabs(tab: ChallengeTab, toPlay: Int, cs: QuizStrings, onTab: (ChallengeTab) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(14.dp))
-            .background(TrackGrey).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).selectableGroup()
+            .clip(RoundedCornerShape(14.dp)).background(TrackGrey).padding(3.dp),
     ) {
-        for ((i, label) in listOf("🏆 ${cs.tabChallenge}", "🧠 ${cs.tabQuiz}").withIndex()) {
-            val on = tab == i
+        for (item in ChallengeTab.entries) {
+            val quiz = item == ChallengeTab.QUIZ
+            val selected = item == tab
+            val ink = if (selected) AccentGreen else InkMuted
             Row(
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) CardWhite else Color.Transparent)
-                    .clickable { onTab(i) }.padding(vertical = 10.dp),
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (selected) CardWhite else Color.Transparent)
+                    .selectable(selected, role = Role.Tab) { onTab(item) }.heightIn(min = 45.dp),
             ) {
-                Text(label, color = if (on) InkPrimary else InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                if (i == 1 && toPlay > 0) {
+                Icon(if (quiz) Icons.Outlined.Style else Icons.Outlined.EmojiEvents, null, tint = ink, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (quiz) cs.tabQuiz else cs.tabChallenge, color = if (selected) InkPrimary else InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                if (quiz && toPlay > 0) {
                     Spacer(Modifier.width(6.dp))
-                    Pill("$toPlay", QuizColor, solid = true, size = 11)
+                    QuizCount(toPlay, cs)
                 }
             }
         }
@@ -85,31 +117,34 @@ internal fun QuizTab(
     canPlay: Boolean,
     loading: Boolean,
     lang: Lang,
+    open: String?,
+    onOpen: (String) -> Unit,
     onAnswer: (Int, String, Int) -> Unit,
     onClosed: () -> Unit,
 ) {
     val qs = quizStringsFor(lang)
+    val newest = weeks.firstOrNull()?.week
+    var expanded by rememberSaveable(newest) { mutableStateOf(newest) }
+    val listScroll = rememberScrollState()
     // One subject of one week, "3/math".
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val subject = open?.let { o -> weeks.firstOrNull { it.week.toString() == o.substringBefore('/') }?.only(o.substringAfter('/')) }
     if (subject != null && subject.questions.isNotEmpty()) {
-        val close = { open = null; onClosed() }
-        BackHandler(onBack = close)
-        key(open) { QuizSubject(subject, canPlay, lang, qs, onAnswer, close) }
+        BackHandler(onBack = onClosed)
+        key(open) { QuizSubject(subject, canPlay, lang, qs, onAnswer, onClosed) }
         return
     }
     val index = max(0, ChallengeEngine.challengeIndexAt(now, cal))
     val current = QuizRules.weekAt(now, cal)
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(listScroll).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Nothing left to do: when the next quiz comes is the first thing to read.
+        // Once both weeks are complete the same card leads with the next quiz date.
         val nextMs = QuizRules.weekStartMs(current + 1, cal)
         val left = leftText(nextMs - now, challengeStringsFor(lang))
         val allDone = weeks.any { it.week == current } && weeks.all { it.done }
-        if (allDone) NextQuizCard(left, SimpleDateFormat("EEEE d MMM", localeOf(lang)).format(Date(nextMs)), qs)
-        BonusCard(weeks.sumOf { QuizRules.points(it) }, if (allDone) null else left, qs)
+        val nextDay = if (allDone) SimpleDateFormat("EEEE d MMM", localeOf(lang)).format(Date(nextMs)) else null
+        if (weeks.isNotEmpty()) BonusCard(weeks.sumOf { QuizRules.points(it) }, left, nextDay, lang, qs)
         if (weeks.none { it.week == current }) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator(color = QuizColor)
@@ -117,118 +152,175 @@ internal fun QuizTab(
             }
         }
         for (w in weeks) {
-            WeekCard(w, w.week - index * QuizRules.WEEKS + 1, cal, canPlay, lang, qs) { open = "${w.week}/$it" }
+            WeekCard(
+                w, w.week - index * QuizRules.WEEKS + 1, cal, canPlay, lang, qs, expanded == w.week,
+                onToggle = { expanded = if (expanded == w.week) null else w.week },
+                onOpen = { onOpen("${w.week}/$it") },
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
-/** Everything is answered: the time left before the new quiz, and its day. */
 @Composable
-private fun NextQuizCard(left: String, day: String, qs: QuizStrings) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(FlatGreen).padding(18.dp),
-    ) {
-        Text("⏳", fontSize = 40.sp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(qs.nextIn, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
-            Text(left, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, maxLines = 1)
-            Pill(day, Color.White.copy(alpha = 0.22f), solid = true)
-        }
-    }
-}
-
-/** What the quiz brings, and the time left before the next one ([left], null when it has its own card). */
-@Composable
-private fun BonusCard(pts: Double, left: String?, qs: QuizStrings) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(QuizColor).padding(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧠", fontSize = 30.sp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                buildAnnotatedString {
-                    append("+${halfText(pts)}")
-                    withStyle(SpanStyle(fontSize = 15.sp)) { append(" / ${QuizRules.MAX_BONUS.toInt()} pts") }
-                },
-                color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1,
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Pill(qs.onlyPlus, Color.White.copy(alpha = 0.2f), solid = true, size = 13) }
-        }
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.22f))) {
-            val frac = (pts / QuizRules.MAX_BONUS).toFloat()
-            if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Color.White))
-        }
-        if (left != null) {
-            Spacer(Modifier.height(12.dp))
-            Pill("⏳ ${qs.nextIn} $left", Color.White.copy(alpha = 0.2f), solid = true, size = 13)
-        }
-    }
-}
-
-@Composable
-private fun WeekCard(w: QuizWeek, number: Int, cal: ChallengeCalendar, canPlay: Boolean, lang: Lang, qs: QuizStrings, onOpen: (String) -> Unit) {
-    val from = QuizRules.weekStartMs(w.week, cal)
-    val to = QuizRules.weekStartMs(w.week + 1, cal) - 12 * 3_600_000L
-    Section(qs.weekFmt.format(number).uppercase(), trailing = { Pill("${shortDate(from, lang)} → ${shortDate(to, lang)}", InkMuted, size = 11) }) {
-        if (!canPlay && w.answered == 0) { Pill("⏳ ${qs.notYet}", InkMuted); Spacer(Modifier.height(8.dp)) }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (cat in w.cats) SubjectRow(qs.cats[cat] ?: "🧠", w.only(cat), canPlay, qs) { onOpen(cat) }
-        }
-    }
-}
-
-/** A subject: its right answers, what is done in green and red, and the way in. */
-@Composable
-private fun SubjectRow(name: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrings, onOpen: () -> Unit) {
-    val play = canPlay && !w.done
-    val retry = play && w.left == 0
-    val accent = if (retry) ChanceColor else QuizColor
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen).padding(vertical = 6.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, color = InkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                if (w.chances > 0) { Pill("🔁 ${w.chances}", ChanceColor, size = 11); Spacer(Modifier.width(8.dp)) }
-                Text("${w.right}/${w.questions.size}", color = if (w.answered > 0) QuizColor else InkDim, fontSize = 14.sp, fontWeight = FontWeight.Black)
+private fun BonusCard(pts: Double, left: String, nextDay: String?, lang: Lang, qs: QuizStrings) {
+    val score = remember(pts, lang) { quizPointsText(pts, lang) }
+    val maxPoints = QuizRules.MAX_BONUS.toInt()
+    Surface(color = CardWhite, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (nextDay == null) qs.bonusTitle else qs.nextIn, color = InkPrimary, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        buildAnnotatedString {
+                            if (nextDay == null) {
+                                append("+$score")
+                                withStyle(SpanStyle(color = InkMuted, fontSize = 15.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)) {
+                                    append("  / $maxPoints pts")
+                                }
+                            } else append(left)
+                        },
+                        color = QuizInk, fontSize = 35.sp, lineHeight = 41.sp, letterSpacing = (-1.6).sp, fontWeight = FontWeight.Black,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    if (nextDay != null) Text(nextDay, color = InkMuted, fontSize = 13.sp, lineHeight = 17.sp)
+                    else Row(Modifier.width(116.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(maxPoints) { i ->
+                            val fill = (pts - i).toFloat().coerceIn(0f, 1f)
+                            Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(lerp(CardWhite, QuizColor, 0.20f))) {
+                                if (fill > 0f) Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(QuizColor))
+                            }
+                        }
+                    }
+                }
+                BonusCardsArt()
             }
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(TrackGrey)) {
-                for ((n, color) in listOf(w.right to FlatGreen, w.chances to ChanceColor, w.wrong to ZigHypo, w.left to Color.Transparent)) {
-                    if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(color))
+            HorizontalDivider(color = BorderLight)
+            Row(
+                Modifier.fillMaxWidth().background(LightBg).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(if (nextDay == null) Icons.Outlined.Schedule else Icons.Outlined.Style, null, tint = InkMuted, modifier = Modifier.size(15.dp))
+                Text(
+                    buildAnnotatedString {
+                        append(if (nextDay == null) qs.nextIn else qs.bonusTitle)
+                        append(" ")
+                        withStyle(SpanStyle(color = InkPrimary, fontWeight = FontWeight.Bold)) {
+                            append(if (nextDay == null) left else "+$score / $maxPoints pts")
+                        }
+                    },
+                    color = InkMuted, fontSize = 12.sp, lineHeight = 17.sp,
+                )
+            }
+        }
+    }
+}
+
+/** A small pair of flashcards, in the same violet as the points and the home shortcut. */
+@Composable
+private fun BonusCardsArt() {
+    val shape = RoundedCornerShape(7.dp)
+    Box(Modifier.size(width = 84.dp, height = 68.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset(x = (-7).dp, y = (-3).dp).rotate(-15f).size(39.dp, 49.dp)
+            .background(QuizWash, shape).border(1.5.dp, lerp(CardWhite, QuizColor, 0.62f), shape))
+        Box(Modifier.offset(x = 7.dp, y = 2.dp).rotate(10f).size(39.dp, 49.dp)
+            .background(QuizColor, shape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.AutoAwesome, null, tint = CardWhite, modifier = Modifier.size(23.dp))
+        }
+    }
+}
+
+@Composable
+private fun WeekCard(
+    w: QuizWeek, number: Int, cal: ChallengeCalendar, canPlay: Boolean, lang: Lang, qs: QuizStrings,
+    expanded: Boolean, onToggle: () -> Unit, onOpen: (String) -> Unit,
+) {
+    val dates = shortRange(QuizRules.weekStartMs(w.week, cal), QuizRules.weekStartMs(w.week + 1, cal), lang)
+    Surface(color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) qs.collapse else qs.expand, onClick = onToggle).heightIn(min = 53.dp).padding(horizontal = 15.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(qs.weekFmt.format(number), color = InkPrimary, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(dates, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+            }
+            if (expanded) {
+                HorizontalDivider(color = BorderLight)
+                if (!canPlay && w.answered == 0) {
+                    Text(qs.notYet, color = InkMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 15.dp, top = 7.dp))
+                }
+                for ((i, cat) in w.cats.withIndex()) {
+                    if (i > 0) HorizontalDivider(modifier = Modifier.padding(start = 60.dp, end = 15.dp), color = BorderLight)
+                    SubjectRow(cat, w.only(cat), canPlay, qs) { onOpen(cat) }
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(if (play) accent else QuizColor.copy(alpha = 0.1f)), contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                when { retry -> Icons.Filled.Refresh; play -> Icons.Filled.PlayArrow; else -> Icons.Filled.Check },
-                contentDescription = when { retry -> qs.again; play -> qs.play; else -> qs.review },
-                tint = if (play) Color.White else QuizColor, modifier = Modifier.size(20.dp),
-            )
-        }
     }
 }
 
-/** One dot per question: green, orange (a second chance waits), red, or still to come. */
 @Composable
-private fun Dots(w: QuizWeek, modifier: Modifier = Modifier, currentId: String? = null, max: Int = 16) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp, if (max > 16) Alignment.CenterHorizontally else Alignment.Start)) {
+private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrings, onOpen: () -> Unit) {
+    val retry = canPlay && w.chances > 0 && w.left == 0
+    val hasAnswers = w.answered > 0
+    val readOnly = !canPlay || w.done
+    val words = qs.cats[cat]?.split(' ', limit = 2).orEmpty()
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (readOnly) qs.review else qs.play, onClick = onOpen)
+            .heightIn(min = 49.dp).padding(horizontal = 15.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(33.dp).background(LightBg, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+            if (words.size == 2) Text(words.first(), fontSize = 17.sp, modifier = Modifier.clearAndSetSemantics {})
+            else Icon(Icons.Outlined.Style, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(words.lastOrNull() ?: cat, color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            if (hasAnswers) {
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.width(76.dp).height(3.dp).clip(CircleShape).background(TrackGrey)) {
+                    for ((n, color) in listOf(w.right to FlatGreen, w.chances to ChanceColor, w.wrong to ZigHypo, w.left to Color.Transparent)) {
+                        if (n > 0) Spacer(Modifier.weight(n.toFloat()).fillMaxHeight().background(color))
+                    }
+                }
+            }
+        }
+        if (canPlay && w.chances > 0) {
+            Icon(Icons.Filled.Refresh, qs.again, tint = inkOf(ChanceColor), modifier = Modifier.size(14.dp))
+            Text("${w.chances}", color = inkOf(ChanceColor), fontSize = 12.sp)
+        }
+        val count = w.questions.size
+        val score = qs.answeredFmt.format(w.right, count)
+        val quantity = if (count == 1) qs.oneQuestion else qs.questionsFmt.format(count)
+        Text(
+            if (hasAnswers) "${w.right}/$count" else quantity, color = if (hasAnswers) QuizInk else InkMuted,
+            fontSize = 12.sp, fontWeight = if (hasAnswers) FontWeight.Bold else FontWeight.Normal,
+            modifier = if (hasAnswers) Modifier.clearAndSetSemantics { contentDescription = score } else Modifier,
+        )
+        Icon(
+            if (w.done) Icons.Filled.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            tint = when { retry -> inkOf(ChanceColor); w.done -> AccentGreen; else -> InkMuted }, modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+/** One segment per question, using the same result colours as the list. */
+@Composable
+private fun QuestionTrack(w: QuizWeek, currentId: String? = null) {
+    Row(Modifier.fillMaxWidth().height(4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         for (q in w.questions) {
-            val c = when { q.id !in w.answers -> TrackGrey; w.isRight(q) -> FlatGreen; w.hasChance(q) -> ChanceColor; else -> ZigHypo }
-            Box(
-                Modifier.weight(1f, fill = false).widthIn(max = max.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape).background(c)
-                    .then(if (q.id == currentId) Modifier.border(2.dp, QuizColor, CircleShape) else Modifier),
-            )
+            val color = when {
+                w.isRight(q) -> FlatGreen
+                w.hasChance(q) -> ChanceColor
+                q.id in w.answers -> ZigHypo
+                q.id == currentId -> QuizColor
+                else -> TrackGrey
+            }
+            Spacer(Modifier.weight(1f).fillMaxHeight().background(color, CircleShape))
         }
     }
 }
@@ -267,22 +359,28 @@ private fun QuizPlayer(
     ) {
         if (first == null || q == null) { QuizEnd(week, qs, onEnd); return@Column }
         val picked = week.answers[q.id]
-        Dots(week, Modifier.fillMaxWidth(), first.id, max = 26)
-        Surface(color = CardWhite, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(qs.cats[q.cat] ?: "🧠", QuizColor)
-                    if (second) Pill("🔁 ${qs.again}", ChanceColor)
+        Surface(color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(qs.cats[q.cat] ?: q.cat, color = InkPrimary, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(qs.positionFmt.format(week.questions.indexOf(first) + 1, week.questions.size), color = InkMuted, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    QuestionTrack(week, first.id)
+                    Spacer(Modifier.height(17.dp))
+                    if (second) { Pill(qs.again, ChanceColor); Spacer(Modifier.height(7.dp)) }
+                    val text = q.q.of(es)
+                    val size = if (text.length > 100) 18 else 21
+                    Text(text, color = InkPrimary, fontSize = size.sp, lineHeight = (size * 1.32f).sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(10.dp))
-                // A problem is longer than a calculation: smaller letters, the choices stay on screen.
-                val text = q.q.of(es)
-                val size = if (text.length > 70) 17 else 20
-                Text(text, color = InkPrimary, fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = FontWeight.Black)
+                for ((i, c) in q.choices.withIndex()) {
+                    HorizontalDivider(color = BorderLight)
+                    Choice(c.of(es), i, picked, q.ok) {
+                        if (picked == null) { shown = first.id; onAnswer(week.week, q.id, i) }
+                    }
+                }
             }
-        }
-        for ((i, c) in q.choices.withIndex()) {
-            Choice(c.of(es), i, picked, q.ok) { if (picked == null) { shown = first.id; onAnswer(week.week, q.id, i) } }
         }
         when {
             // Before answering: a hint, or the lesson again on a second chance.
@@ -311,10 +409,9 @@ private fun Choice(text: String, i: Int, picked: Int?, ok: Int, onClick: () -> U
     val strong = picked != null && (i == ok || i == picked)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (strong) color.copy(alpha = 0.12f) else CardWhite)
-            .border(if (strong) 2.dp else 1.dp, if (strong) color else BorderLight, RoundedCornerShape(14.dp))
-            .clickable(enabled = picked == null, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .background(if (strong) color.copy(alpha = 0.10f) else CardWhite)
+            .clickable(enabled = picked == null, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (strong) color else TrackGrey), contentAlignment = Alignment.Center) {
             Text(
@@ -323,7 +420,7 @@ private fun Choice(text: String, i: Int, picked: Int?, ok: Int, onClick: () -> U
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(text, color = color, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = if (strong) inkOf(color) else color, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -331,12 +428,14 @@ private fun Choice(text: String, i: Int, picked: Int?, ok: Int, onClick: () -> U
 @Composable
 private fun Foldable(label: String, text: String) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(QuizColor.copy(alpha = 0.08f))
-            .clickable { open = !open }.padding(12.dp),
-    ) {
-        Text(label, color = QuizColor, fontSize = 15.sp, fontWeight = FontWeight.Black)
-        if (open) Text(text, color = InkPrimary, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+    Surface(color = CardWhite, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = QuizInk, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+            }
+            if (open) Text(text, color = InkPrimary, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
+        }
     }
 }
 
@@ -384,7 +483,7 @@ private fun QuizEnd(week: QuizWeek, qs: QuizStrings, onEnd: () -> Unit) {
             Text("${week.right}/${week.questions.size}", color = QuizColor, fontSize = 44.sp, fontWeight = FontWeight.Black)
             week.questions.firstOrNull()?.let { Pill(qs.cats[it.cat] ?: "🧠", QuizColor) }
             Spacer(Modifier.height(18.dp))
-            Dots(week, Modifier.fillMaxWidth(), max = 22)
+            QuestionTrack(week)
             Spacer(Modifier.height(18.dp))
             BigButton(qs.endBtn, QuizColor, onEnd)
         }

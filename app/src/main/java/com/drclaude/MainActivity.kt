@@ -86,6 +86,7 @@ import com.drclaude.data.QuizBook
 import com.drclaude.ai.QuizService
 import com.drclaude.ui.ChallengeCelebrationDialog
 import com.drclaude.ui.ChallengeScreen
+import com.drclaude.ui.ChallengeTab
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import com.drclaude.ai.ProfileService
@@ -688,11 +689,11 @@ class MainActivity : ComponentActivity() {
         var challengeFailed by remember { mutableStateOf(false) }
         var challengeFor by remember { mutableStateOf<String?>(null) }
         var challengeTick by remember { mutableStateOf(0) }
-        var showChallenge by remember { mutableStateOf(false) }
+        var challengeEntry by remember { mutableStateOf<ChallengeTab?>(null) }
         // On the child's phone the page opens in range only. One already open stays open; leaving the app for
         // a while closes it, or it would still be there the next morning, whatever the glucose.
         val challengeLock = if (childDevice) ChallengeLock.of(state.current, System.currentTimeMillis()) else null
-        LaunchedEffect(longAway.intValue) { if (childDevice && longAway.intValue > 0) showChallenge = false }
+        LaunchedEffect(longAway.intValue) { if (childDevice && longAway.intValue > 0) challengeEntry = null }
         // Celebrations closed in this session (a refresh already in flight may still carry one).
         val challengeSeen = remember { mutableStateListOf<String>() }
         LaunchedEffect(state.patientId, challengeEligible, dataVersion, challengeTick, profileExpectsBasal) {
@@ -703,7 +704,7 @@ class MainActivity : ComponentActivity() {
                 quizBook = pid?.let { challenge.book(it) } ?: QuizBook()
                 challengeLastPct = pid?.let { challenge.lastPct(it) }
             }
-            if (!challengeEligible || pid == null) { showChallenge = false; return@LaunchedEffect }
+            if (!challengeEligible || pid == null) { challengeEntry = null; return@LaunchedEffect }
             challengeLoading = true
             try {
                 val st = try {
@@ -714,7 +715,7 @@ class MainActivity : ComponentActivity() {
                     android.util.Log.e("Challenge", "refresh failed", e); null
                 }
                 quizBook = challenge.book(pid)
-                if (quizBook.deal == null) { challengeState = null; showChallenge = false }
+                if (quizBook.deal == null) { challengeState = null; challengeEntry = null }
                 // A memory-only answer (offline) never replaces a fresh one already on screen.
                 if (st != null && (st.fresh || challengeState?.fresh != true)) challengeState = st
                 if (st?.fresh == true) challengeLastPct = st.current.pct ?: challengeLastPct
@@ -893,7 +894,7 @@ class MainActivity : ComponentActivity() {
                 // WARNING/DANGER value; a calm in-range glucose keeps it a normal grey/green tab.
                 val navGlucoseAlert = navStale ||
                     (state.current?.let { statusOf(it.valueMgDl) != GlucoseStatus.GOOD } ?: false)
-                DoctorClaudeBottomBar(tab, navGlucoseColor, navGlucoseAlert) { tab = it; showAllHistory = false; showNotifSettings = false; showChallenge = false }
+                DoctorClaudeBottomBar(tab, navGlucoseColor, navGlucoseAlert) { tab = it; showAllHistory = false; showNotifSettings = false; challengeEntry = null }
             }) { pad ->
                 Box(Modifier.padding(pad)) {
                   Column(Modifier.fillMaxSize()) {
@@ -927,11 +928,13 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (showChallenge && challengeDeal != null) {
-                        BackHandler { showChallenge = false }
+                    val entry = challengeEntry
+                    if (entry != null && challengeDeal != null) {
+                        BackHandler { challengeEntry = null }
                         ChallengeScreen(
                             state = challengeState,
                             quiz = quizBook,
+                            initialTab = entry,
                             canPlay = childDevice,
                             onAnswer = { week, question, choice ->
                                 state.patientId?.let { quizBook = challenge.answer(it, week, question, choice) }
@@ -941,7 +944,7 @@ class MainActivity : ComponentActivity() {
                             failed = challengeFailed,
                             patientName = state.patientName,
                             lang = lang,
-                            onBack = { showChallenge = false },
+                            onBack = { challengeEntry = null },
                             onRefresh = { challengeTick++ },
                         )
                     } else if (showNotifSettings) {
@@ -1021,7 +1024,10 @@ class MainActivity : ComponentActivity() {
                 challengeLastPct = challengeLastPct,
                 challengeLoading = challengeLoading,
                 challengeLock = challengeLock,
-                onOpenChallenge = { showChallenge = true; challengeTick++ },
+                challengeQuiz = quizBook,
+                canPlayQuiz = childDevice,
+                onOpenChallenge = { challengeEntry = ChallengeTab.CHALLENGE; challengeTick++ },
+                onOpenQuiz = { challengeEntry = ChallengeTab.QUIZ; challengeTick++ },
                 error = state.error,
                 aiText = aiText,
                 aiAt = aiAt,
