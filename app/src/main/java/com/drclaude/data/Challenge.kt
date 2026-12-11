@@ -195,6 +195,10 @@ data class ChallengeDay(
         zigzag?.let { s += r.zigzag * ref.score(it); sw += r.zigzag }
         return if (sw > 0) s / sw else null
     }
+
+    /** Finished, and green in the calendar: it opens more quiz the day after ([QuizBook.opened]). */
+    fun isGreen(ref: ChallengeRef): Boolean =
+        complete && dayScore(ref)?.let { ChallengeGrade.of((it * 100).roundToInt()).onPodium } == true
 }
 
 /**
@@ -270,6 +274,7 @@ data class ChallengeResult(
     val evenings: Int get() = scored.count { it.evening == true }
     /** The main meals, newest first, with their timing and their peak. */
     val mealChecks: List<ChallengeMeal> get() = scored.flatMap { it.meals }.sortedByDescending { it.ts }
+    val greenDays: Int get() = scored.count { it.isGreen(ref) }
 }
 
 /** What a finished challenge left behind once frozen (kept on the phone after the data is gone). */
@@ -341,7 +346,14 @@ data class ChallengeState(
     val computedAt: Long,
     /** Computed from a fresh server answer (false = from the phone's memory alone: today is missing). */
     val fresh: Boolean = true,
-)
+) {
+    /** [dayIdx] counts from the first day of the deal. A day that could not be read is not green. */
+    fun isGreenDay(dayIdx: Int): Boolean {
+        val r = (listOf(current) + finished + listOfNotNull(baseline))
+            .firstOrNull { it.index == Math.floorDiv(dayIdx, ChallengeEngine.LENGTH_DAYS) } ?: return false
+        return r.days.getOrNull(Math.floorMod(dayIdx, ChallengeEngine.LENGTH_DAYS))?.isGreen(r.ref) == true
+    }
+}
 
 object ChallengeEngine {
     const val LENGTH_DAYS = 14

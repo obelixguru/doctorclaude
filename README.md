@@ -36,6 +36,9 @@ This project is **not affiliated with, sponsored by, or endorsed by any CGM (con
 - **Meal, insulin & activity logging.** Quick capture by text or voice; optionally snap a photo of a plate for a rough carb conversation.
 - **Dose *suggestions*.** Computed by code from the correction factor, the carb ratio and the insulin still active, under the safety conditions below.
 - **Voice-capable.** Listen hands-free. Default voice is the **free, on-device Android text-to-speech**; an optional premium voice (ElevenLabs) can be turned on if the server has a key for it.
+- **Any other question.** A general assistant for homework and curiosity, open to the people listed on the server. Easy questions get a quick answer, hard ones a longer thought. It sees no health data and gives no dose.
+- **Emergency numbers**, at the bottom of the settings: one tap calls (112 asks for a second tap, an Android rule).
+- **Where is my child?** A phone set up as the child's shares its last place with the parent's phone, encrypted and without history. Never the other way round.
 - **Bilingual:** French and Spanish.
 - **Pseudonymous by design.** Your data is filed under a one-way hash, never under your name, on the Supabase project the app was built with. You can run your own.
 

@@ -1,6 +1,6 @@
 # Doctor Claude — Privacy Policy
 
-_Last updated: 2026-12-10_
+_Last updated: 2026-12-11_
 
 This policy explains what Doctor Claude does with your data. It is written to be honest and plain, because we are handling **health data**.
 
@@ -18,6 +18,7 @@ This policy explains what Doctor Claude does with your data. It is written to be
 - The name your CGM account gives to the person followed, to show it on screen.
 - Your heart rate and steps are read from Health Connect and shown only if you allow it. They are not sent.
 - Your settings, the last analysis, and your progress in the quiz and the challenge.
+- Your conversation with the assistant (the question field on the home screen), and the relatives you add to the emergency window: names and numbers. Neither is kept on the server.
 
 ### On the server
 The server is the Supabase project the app was built with. If you build the app yourself with your own project, your data is stored only there and the project's maintainers never see it. The services listed under *Sub-processors* still receive what they need to answer.
@@ -30,6 +31,8 @@ The server is the Supabase project the app was built with. If you build the app 
 - **The AI analysis text** and the spoken answers written for you, so you can read them again, the doses the app named, and your time-zone offset.
 - A **hash of your CGM account**, and of the access token given to your phone, to check that a request comes from you. For that check the phone sends its CGM session and patient id; the server keeps neither.
 - The **weekly quiz and challenge**, only if someone set one up for you: the questions, the answers, the start date, the rewards agreed, the school year, its programme and the second school language.
+- For the **assistant**: how many questions were asked each day. The questions pass through the server and are not stored.
+- **Where a child's phone is**, only on a phone set up as the child's, and only after someone allowed it there: one line with the last place, overwritten each time, with no history. The phone encrypts it, precision and battery included, with a key the server does not keep. A phone set up as a parent's never sends its place. Stop it at any time by removing the location permission.
 
 If you typed your own Gemini key, it travels with each request. It is **never stored** on the server, and the server code does not use it today.
 
@@ -47,6 +50,8 @@ A server can be set up to watch a CGM follower account and send alerts to a Tele
 **Sub-processors:**
 - **Supabase** — database + edge-function hosting for the pseudonymous data.
 - **The AI providers** — DeepSeek for text, Anthropic or Google Gemini for the photo of a meal, or another model the server is set up with. They receive what is needed to write a reply, without your name: readings, meals, doses, activity, your question, the photo, and from the profile your age, weight, date of diagnosis, remission, country, insulins and ratios; also your recent exchanges with the app and the outdoor temperature. For the quiz: the school year, its programme, the second school language and how the last questions went.
+- **OpenAI** (through ChatGPT), then Anthropic or DeepSeek if it does not answer — for the assistant: your question and the last messages of that conversation, without your name and without any of your health data, unless you write them yourself.
+- **OpenStreetMap** — only when a parent opens the map: receives the area shown on screen and the address of that phone on the Internet, to send the map pictures.
 - **Open-Meteo** (weather) — receives the city you typed, if you typed one.
 - **Open Food Facts** — receives the words you typed for a meal, or its barcode, and your country, to look up its carbs.
 - **Telegram** — only if the alerts above are turned on.

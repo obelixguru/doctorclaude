@@ -134,6 +134,10 @@ fun DashboardScreen(
     challengeQuiz: QuizBook = QuizBook(),
     canPlayQuiz: Boolean = false,
     onOpenQuiz: () -> Unit = onOpenChallenge,
+    /** The assistant; null = not open to this person. */
+    onOpenChat: (() -> Unit)? = null,
+    /** The map of the child's phone; null everywhere but on a parent's phone. */
+    onPlace: (() -> Unit)? = null,
 ) {
     val s = LocalStrings.current
     val bgS = bgStringsFor(lang)
@@ -174,6 +178,7 @@ fun DashboardScreen(
                 isLoading = isLoading,
                 accent = c1,
                 showVersion = true, // HOME ONLY — see AppHeader
+                onPlace = onPlace,
             )
         }
         // Conditional banners grouped in ONE item, emitted ONLY when at least one would show. A calm
@@ -208,6 +213,7 @@ fun DashboardScreen(
                 )
             }
         }
+        if (onOpenChat != null && !alert.isUrgent) item { ChatEntry(lang, onOpenChat) }
         item { DeviceStatusRow(lastUpdateMs, signalStale) }
         item { CurrentReadingCard(current, lastUpdateMs, now, c1, c2, serverAvg, onOpenHistory, sensorExpired, bgS.sensorExpiredTitle, bgS.sensorExpiredSub, bgS) }
         // "DERNIÈRES 24 H" labels the 24 h graph just above it. Label + chart share ONE item (a
@@ -320,6 +326,7 @@ fun AppHeader(
      *  it is running (two identical "Dr Claude" icons can coexist), and once is enough — repeated on
      *  every tab it was just noise on top of the screen's own title. */
     showVersion: Boolean = false,
+    onPlace: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -350,6 +357,9 @@ fun AppHeader(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onPlace != null) IconChip(onClick = onPlace) {
+                Icon(Lucide.MapPin, contentDescription = placeStringsFor(lang).parentRow, tint = InkPrimary, modifier = Modifier.size(18.dp))
+            }
             // Refresh FIRST, then the language: one control in one place on every screen.
             if (onRefresh != null) IconChip(onClick = onRefresh) {
                 if (isLoading) {

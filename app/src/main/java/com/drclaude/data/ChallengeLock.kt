@@ -1,27 +1,32 @@
 package com.drclaude.data
 
 /**
- * THE GAME WAITS FOR A NORMAL GLUCOSE. On the child's phone the challenge page (and its quiz) does not
- * open during a low or a high: first the glucose, then the game. Only the DOOR is closed — a page
- * already open stays open, and once closed it opens again when the glucose is back in range.
+ * THE GAME WAITS FOR A GREEN GLUCOSE. The quiz, and on the child's phone the whole challenge page, opens
+ * only while the big number of the home page is green: a fresh reading between 70 and 170. Not in a low,
+ * not in a high, not without a signal. Only the DOOR is closed: what is already open stays open, and once
+ * closed it opens again when the number is green again.
  *
- * The range is the one of the challenge itself, 70 to 180. It changes nothing to an alarm or a dose.
+ * It changes nothing to an alarm or a dose.
  */
 enum class ChallengeLock {
     LOW, HIGH,
-    /** The last reading was out of range and no newer one came: nothing says it is over. */
+    /** Orange: not a high any more, or not yet, and not green either. */
+    NEARLY,
+    /** No reading, or none lately: nothing says the glucose is fine. */
     NO_SIGNAL;
 
     companion object {
-        /** Why the page stays closed, or null when it may open. Without any reading, it may. */
-        fun of(reading: GlucoseReading?, now: Long): ChallengeLock? {
-            val v = reading?.valueMgDl ?: return null
-            return when {
-                v in ChallengeEngine.LOW..ChallengeEngine.HIGH -> null
-                now - reading.timestampMs > GlucoseAlert.FRESHNESS_WINDOW_MS -> NO_SIGNAL
-                v < ChallengeEngine.LOW -> LOW
-                else -> HIGH
-            }
+        /** The green of the home page (ui/theme/Color.kt, statusOf). */
+        const val GREEN_FROM = 70
+        const val GREEN_TO = 170
+
+        /** Why it stays closed, or null when it may open. */
+        fun of(reading: GlucoseReading?, now: Long): ChallengeLock? = when {
+            reading == null || now - reading.timestampMs > GlucoseAlert.FRESHNESS_WINDOW_MS -> NO_SIGNAL
+            reading.valueMgDl < GREEN_FROM -> LOW
+            reading.valueMgDl > ChallengeEngine.HIGH -> HIGH
+            reading.valueMgDl > GREEN_TO -> NEARLY
+            else -> null
         }
     }
 }

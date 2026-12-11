@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aboutTreatment, agreed, buildPack, checkPrompt, type Draft, firstWeekOfChallenge, helpPrompt, mergeAnswers, neverAsked, QUIZ_BATCH, type QuizCat,
+  aboutTreatment, agreed, buildPack, byDay, checkPrompt, type Draft, firstWeekOfChallenge, GREEN, GREEN_PER_DAY, greenMix, helpPrompt, isGreen, plainWeek, mergeAnswers, neverAsked, QUIZ_BATCH, type QuizCat,
   quizMix, type QuizParts, quizWeek, readHelps, readQuestion, readQuestions, regionalCat, resultsIn, sameKey, shuffled, stillToWrite, withHelp,
   withoutHelp, writePrompt,
 } from "./quiz.ts";
@@ -38,6 +38,24 @@ test("what a model wrote is refused at the slightest doubt", () => {
   assert.ok(readQuestion({ ...question(1), choices: [1, 2, 3, 4] }));
   assert.deepEqual(readQuestions("not json"), []);
   assert.equal(readQuestions(JSON.stringify({ questions: [question(1), { cat: "math" }] })).length, 1);
+});
+
+test("a green day has one question of each subject, every day of the week", () => {
+  for (const regional of [null, "valencian" as const]) {
+    const mix = greenMix(regional);
+    const parts: QuizParts = {};
+    let i = 0;
+    for (const [cat, n] of Object.entries(mix)) parts[cat as QuizCat] = Array.from({ length: n! }, () => draft(i++, cat));
+    const pack = byDay(buildPack(`w${GREEN}`, parts, [], mix)!);
+    assert.equal(pack.questions.length, 7 * GREEN_PER_DAY);
+    assert.equal(new Set(pack.questions.map((q) => q.id)).size, 35, "each one once, under its own id");
+    for (let d = 0; d < 7; d++) {
+      const cats = pack.questions.slice(d * GREEN_PER_DAY, (d + 1) * GREEN_PER_DAY).map((q) => q.cat);
+      assert.equal(new Set(cats).size, 5, cats.join());
+      for (const c of ["math", "science", "world", "english"]) assert.ok((cats as string[]).includes(c), cats.join());
+    }
+  }
+  assert.deepEqual([0, 3, GREEN, GREEN + 3].map((w) => [isGreen(w), plainWeek(w)]), [[false, 0], [false, 3], [true, 0], [true, 3]]);
 });
 
 test("a quiz never comes near the treatment", () => {

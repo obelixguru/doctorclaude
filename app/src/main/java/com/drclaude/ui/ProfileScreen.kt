@@ -70,6 +70,8 @@ fun ProfileScreen(
     /** This phone is pinned to a single person (see CredentialsStore.deviceRole). */
     isChildDevice: Boolean = false,
     onChangeRole: () -> Unit = {},
+    /** The map of the child's phone; null everywhere but on a parent's phone. */
+    onPlace: (() -> Unit)? = null,
     onRefreshPatients: () -> Unit = {},
     header: @Composable () -> Unit = {}
 ) {
@@ -345,6 +347,7 @@ fun ProfileScreen(
                     ?: nickname.takeIf { it.isNotBlank() },
                 onChange = onChangeRole
             )
+            if (isChildDevice) PlaceShareCard(lang) else if (onPlace != null) PlaceRow(lang, onPlace)
 
             // An EMPTY list is not "this account follows one person" — it is "we don't know who this
             // account follows". Both used to render as the same thing: no switcher at all, which reads
@@ -693,6 +696,7 @@ fun ProfileScreen(
             // to tell which one was just opened. This line makes it a five-second check.
             // With a "search for an update" button — the server announces new builds and the
             // app installs them itself (data/AppUpdater.kt), no more reinstalling by hand.
+            EmergencyRow(lang)
             UpdateVersionRow(lang)
             Spacer(Modifier.height(8.dp))
             }

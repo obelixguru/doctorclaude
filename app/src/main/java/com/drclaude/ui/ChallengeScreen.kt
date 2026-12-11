@@ -221,15 +221,16 @@ internal fun Pill(
 @Composable
 fun ChallengeBanner(
     deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean,
-    /** Out of range on the child's phone: the page does not open, a tap says why. */
+    /** The glucose is not green: the quiz does not open, nor the page on the child's phone. A tap says why. */
     lock: ChallengeLock? = null,
     quiz: QuizBook = QuizBook(),
+    /** The child's own phone. */
     canPlay: Boolean = false,
     onQuizClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    var showLock by remember { mutableStateOf(false) }
-    if (showLock && lock != null) ChallengeLockedDialog(lock) { showLock = false }
+    val pageLock = lock.takeIf { canPlay }
+    val showLock = rememberLockDialog(lock)
     val lang = LocalLang.current
     val cs = challengeStringsFor(lang)
     val now = rememberNow()
@@ -247,23 +248,21 @@ fun ChallengeBanner(
     val tone = challengeGradeColor(grade)
     val qs = quizStringsFor(lang)
     val remaining = leftText((if (started) endMs else startMs) - now, cs)
-    val toPlay = if (started && canPlay) quiz.of(liveIdx).sumOf { it.toPlay } else 0
+    val toPlay = if (started && canPlay) quiz.of(liveIdx).sumOf { it.waiting } else 0
     val detail = when {
-        lock != null -> cs.pause.replaceFirstChar { it.uppercase() }
+        pageLock != null -> cs.pause.replaceFirstChar { it.uppercase() }
         !started -> cs.startsOnFmt.format(shortDate(startMs, lang))
         pct == null -> if (cur == null || loading) cs.bannerLoading else cs.noScoreYet
         grade?.onPodium == true -> "$pct % · ${deal.rewardOf(grade)} €"
         else -> "$pct %"
     }
-    fun open(action: () -> Unit) { if (lock != null) showLock = true else action() }
-
     Surface(
         color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clickable(role = Role.Button) { open(onClick) }
+                Modifier.weight(1f).clickable(role = Role.Button) { if (pageLock != null) showLock(false) else onClick() }
                     .heightIn(min = 52.dp).padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
@@ -281,7 +280,7 @@ fun ChallengeBanner(
                 }
             }
             Box(
-                Modifier.clickable(role = Role.Button) { open(onQuizClick ?: onClick) }.heightIn(min = 52.dp)
+                Modifier.clickable(role = Role.Button) { if (lock != null) showLock(true) else (onQuizClick ?: onClick)() }.heightIn(min = 52.dp)
                     .padding(start = 4.dp, end = 9.dp), contentAlignment = Alignment.Center,
             ) {
                 val ink = if (lock != null) InkMuted else QuizInk
@@ -300,9 +299,20 @@ fun ChallengeBanner(
     }
 }
 
-/** Why the challenge does not open now, and what opens it again. It never points at a dose. */
+/** The window that says why it stays closed, to be opened by a tap: true for the quiz, false for the page. It
+ *  closes by itself once the glucose is green again. */
 @Composable
-internal fun ChallengeLockedDialog(lock: ChallengeLock, onDismiss: () -> Unit) {
+internal fun rememberLockDialog(lock: ChallengeLock?): (Boolean) -> Unit {
+    var shown by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(lock == null) { if (lock == null) shown = null }
+    val quiz = shown
+    if (quiz != null && lock != null) ChallengeLockedDialog(lock, quiz) { shown = null }
+    return { shown = it }
+}
+
+/** Why the challenge, or its quiz, does not open now, and what opens it again. It never points at a dose. */
+@Composable
+internal fun ChallengeLockedDialog(lock: ChallengeLock, quiz: Boolean = false, onDismiss: () -> Unit) {
     val lang = LocalLang.current
     val cs = challengeStringsFor(lang)
     val s = LocalStrings.current
@@ -315,19 +325,18 @@ internal fun ChallengeLockedDialog(lock: ChallengeLock, onDismiss: () -> Unit) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(TrackGrey), contentAlignment = Alignment.Center) {
                     Icon(Lucide.Lock, null, tint = InkMuted, modifier = Modifier.size(30.dp))
                 }
-                Text(cs.pausedTitle, color = InkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Pill(
-                    when (lock) {
-                        ChallengeLock.LOW -> cs.legendHypo.uppercase()
-                        ChallengeLock.HIGH -> cs.legendHyper.uppercase()
-                        ChallengeLock.NO_SIGNAL -> s.noSignal
-                    },
-                    FlatRed, solid = true, size = 14,
-                )
-                Pill(cs.pausedGoalFmt.format(ChallengeEngine.LOW, ChallengeEngine.HIGH), FlatGreen, size = 14, icon = Lucide.CircleCheck)
+                Text(if (quiz) quizStringsFor(lang).pausedTitle else cs.pausedTitle, color = InkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                val why = when (lock) {
+                    ChallengeLock.LOW -> cs.legendHypo.uppercase()
+                    ChallengeLock.HIGH -> cs.legendHyper.uppercase()
+                    ChallengeLock.NEARLY -> null
+                    ChallengeLock.NO_SIGNAL -> s.noSignal
+                }
+                if (why != null) Pill(why, FlatRed, solid = true, size = 14)
+                Pill(cs.pausedGoalFmt.format(ChallengeLock.GREEN_FROM, ChallengeLock.GREEN_TO), FlatGreen, size = 14, icon = Lucide.CircleCheck)
                 when (lock) {
                     ChallengeLock.LOW -> Pill(cs.pausedLow, FlatOrange, size = 14, icon = Lucide.Apple)
-                    ChallengeLock.HIGH -> Pill(cs.pausedHigh, FlatOrange, size = 13, icon = Lucide.Stop)
+                    ChallengeLock.HIGH, ChallengeLock.NEARLY -> Pill(cs.pausedHigh, FlatOrange, size = 13, icon = Lucide.Stop)
                     ChallengeLock.NO_SIGNAL -> Unit
                 }
                 Button(
@@ -356,6 +365,8 @@ fun ChallengeScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     initialTab: ChallengeTab = ChallengeTab.CHALLENGE,
+    /** The glucose is not green: the quiz can be finished where it is open, not opened again. */
+    lock: ChallengeLock? = null,
 ) {
     val s = LocalStrings.current
     val cs = challengeStringsFor(lang)
@@ -367,8 +378,10 @@ fun ChallengeScreen(
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var subject by rememberSaveable { mutableStateOf<String?>(null) }
     val closeSubject = { subject = null; onQuizClosed() }
+    val showLock = rememberLockDialog(lock)
+    fun whenGreen(open: () -> Unit) { if (lock != null) showLock(true) else open() }
     val weeks = quiz.of(max(0, ChallengeEngine.challengeIndexAt(now, calendar)))
-    val toPlay = if (canPlay) weeks.sumOf { it.toPlay } else 0
+    val toPlay = if (canPlay) weeks.sumOf { it.waiting } else 0
 
     Column(Modifier.fillMaxSize().background(LightBg)) {
         Row(
@@ -388,12 +401,13 @@ fun ChallengeScreen(
                 else Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = InkPrimary, modifier = Modifier.size(18.dp))
             }
         }
-        ChallengeTabs(tab, toPlay, quizStringsFor(lang)) {
-            if (it != tab && subject != null) closeSubject()
-            tab = it
+        ChallengeTabs(tab, toPlay, lock != null, quizStringsFor(lang)) {
+            if (it == tab) Unit
+            else if (it == ChallengeTab.QUIZ) whenGreen { tab = it }
+            else { if (subject != null) closeSubject(); tab = it }
         }
         if (tab == ChallengeTab.QUIZ) {
-            QuizTab(calendar, weeks, now, canPlay, loading, lang, subject, { subject = it }, onAnswer, closeSubject)
+            QuizTab(calendar, weeks, cur, now, canPlay, lock != null, loading, lang, subject, { whenGreen { subject = it } }, onAnswer, closeSubject)
             return@Column
         }
         Column(
@@ -412,7 +426,7 @@ fun ChallengeScreen(
                 StepsCard(cur, state.deal, initial, cs)
                 if (cur.started) {
                     ScoreCard(cur, lang, cs)
-                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { tab = ChallengeTab.QUIZ }
+                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { whenGreen { tab = ChallengeTab.QUIZ } }
                     ZigzagCard(cur, state.deal, lang, cs)
                     MealsCard(cur.mealChecks, proof, lang, cs)
                     DaysCard(cur, state.deal, now, lang, cs)
@@ -649,7 +663,7 @@ private fun PartRow(
 
 private class Tip(val icon: ImageVector, val label: String, val gain: Int, val color: Color = AccentGreen, val onClick: (() -> Unit)? = null)
 
-/** What would bring points, the biggest gain first, six at most. Only what is really missing is listed. */
+/** What would bring points, the biggest gain first, five at most. Only what is really missing is listed. */
 private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings, qs: QuizStrings, onQuiz: () -> Unit): List<Tip> = buildList {
     val r = cur.rules
     cur.insulinAvg?.let { avg ->
@@ -676,16 +690,22 @@ private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings
     if (quizToWin > 0) add(Tip(Lucide.GraduationCap, qs.tip, max(1, quizToWin.roundToInt()), QuizColor, onQuiz))
     cur.mealsAvg?.let { add(Tip(Lucide.Utensils, cs.tipMeals, (r.meals * (1 - it)).roundToInt())) }
     add(Tip(Lucide.Dumbbell, cs.tipSportFmt.format(max(1, ChallengeEngine.SPORT_TARGET - cur.sportDays)), (r.sport * (1 - cur.sportScore)).roundToInt()))
-}.filter { it.gain >= 1 }.sortedByDescending { it.gain }.take(6)
+}.filter { it.gain >= 1 }.sortedByDescending { it.gain }.take(5)
 
 @Composable
 private fun TipsCard(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings, qs: QuizStrings, onQuiz: () -> Unit) {
     val tips = tipsOf(cur, quizToWin, cs, qs, onQuiz)
+    var green by remember { mutableStateOf(false) }
+    if (green) ExplainDialog(explainGreenDay(cur, qs)) { green = false }
     Section(cs.tipsTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (tips.isEmpty()) Pill(cs.tipAllGood, AccentGreen, size = 13, icon = Lucide.Star)
-            for (pair in tips.chunked(2)) BadgeRow {
-                for (t in pair) TipBadge(t.icon, t.label, cs.tipGainFmt.format(t.gain).let { if (t.gain == 1) it.removeSuffix("s") else it }, t.color, t.onClick)
+            // Last, and always there: a green day opens more quiz.
+            for (pair in (tips + null).chunked(2)) BadgeRow {
+                for (t in pair) {
+                    if (t == null) TipBadge(Lucide.CalendarCheck, qs.greenDay, "+${QuizRules.PER_GREEN_DAY} ${qs.tabQuiz.lowercase()}", QuizColor) { green = true }
+                    else TipBadge(t.icon, t.label, cs.tipGainFmt.format(t.gain).let { if (t.gain == 1) it.removeSuffix("s") else it }, t.color, t.onClick)
+                }
             }
             // Always there, whatever the score: the points must never push towards a dose.
             BadgeRow {

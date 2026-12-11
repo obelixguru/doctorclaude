@@ -24,6 +24,15 @@
     <!-- In-app camera (CameraX) for the product scan. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Emergencies: one tap calls (ui/EmergencyDialog.kt). Refused, the number opens in the phone's dialler. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- A child's phone tells the parent's where it is, screen off included (data/PlaceSharer.kt). Asked on a child's
+         phone only; a parent's phone never asks and never sends. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Health Connect (optional): read heart rate + steps if a wearable feeds them. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />

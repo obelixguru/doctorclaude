@@ -72,6 +72,9 @@ Deno.serve(async (req: Request) => {
     const region = String(body.region ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
     const accountIdHash = String(body.accountIdHash ?? "").trim();
     const label = (typeof body.label === "string" ? body.label : "").slice(0, 60);
+    // A number the app drew for itself on this phone. Two phones following the same person through the same
+    // account then each keep their own token, instead of taking it from one another at every opening.
+    const device = String(body.device ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
 
     if (!patientId || !lluToken || !accountIdHash) {
       return json({ ok: false, error: "missing patientId / lluToken / accountIdHash" }, 400);
@@ -90,11 +93,12 @@ Deno.serve(async (req: Request) => {
     const tokenHash = await sha256hex(token);
 
     // One current token per (subject, device): rotate by clearing this device's old tokens first.
-    await db.from("mechabetics_access").delete().eq("subject", subject).eq("account_hash", accountIdHash);
+    const holder = device ? await sha256hex(`${accountIdHash}:${device}`) : accountIdHash;
+    await db.from("mechabetics_access").delete().eq("subject", subject).eq("account_hash", holder);
     const { error } = await db.from("mechabetics_access").insert({
       token_hash: tokenHash,
       subject,
-      account_hash: accountIdHash,
+      account_hash: holder,
       label: label || null,
     });
     if (error) return json({ ok: false, error: "store_failed" }, 500);

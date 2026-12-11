@@ -1,6 +1,6 @@
 # Doctor Claude — Politique de confidentialité
 
-_Dernière mise à jour : 2026-12-10_
+_Dernière mise à jour : 2026-12-11_
 
 Cette politique explique ce que Doctor Claude fait de vos données. Elle est écrite de façon honnête et simple, car il s'agit de **données de santé**.
 
@@ -18,6 +18,7 @@ Cette politique explique ce que Doctor Claude fait de vos données. Elle est éc
 - Le nom que votre compte CGM donne à la personne suivie, pour l'afficher à l'écran.
 - Votre fréquence cardiaque et vos pas sont lus dans Health Connect et affichés seulement si vous l'acceptez. Ils ne sont pas envoyés.
 - Vos réglages, la dernière analyse, et votre progression dans le quiz et le défi.
+- Votre conversation avec l'assistant (le champ de question sur l'accueil), et les proches ajoutés dans la fenêtre Urgences : noms et numéros. Rien de cela n'est gardé sur le serveur.
 
 ### Sur le serveur
 Le serveur est le projet Supabase avec lequel l'application a été compilée. Si vous la compilez avec votre propre projet, vos données ne sont gardées que là, et les mainteneurs du projet ne les voient jamais. Les services de la liste *Sous-traitants* reçoivent quand même ce qu'il leur faut pour répondre.
@@ -30,6 +31,8 @@ Le serveur est le projet Supabase avec lequel l'application a été compilée. S
 - Le **texte des analyses IA** et des réponses vocales écrites pour vous, pour pouvoir les relire, les doses que l'app a nommées, et votre décalage horaire.
 - Un **hachage de votre compte CGM**, et du jeton d'accès donné à votre téléphone, pour vérifier qu'une demande vient bien de vous. Pour cette vérification, le téléphone envoie sa session CGM et son identifiant patient ; le serveur ne garde ni l'une ni l'autre.
 - Le **quiz et le défi de la semaine**, seulement si quelqu'un les a mis en place pour vous : les questions, les réponses, la date de début, les récompenses convenues, l'année scolaire, son programme et la deuxième langue de l'école.
+- Pour l'**assistant** : le nombre de questions posées chaque jour. Les questions passent par le serveur et n'y sont pas gardées.
+- **Où est le téléphone d'un enfant**, seulement sur un téléphone réglé comme celui de l'enfant, et seulement après que quelqu'un l'a autorisé dessus : une ligne avec la dernière position, remplacée à chaque fois, sans historique. Le téléphone la chiffre, précision et batterie comprises, avec une clé que le serveur ne garde pas. Un téléphone réglé comme celui d'un parent n'envoie jamais sa position. Pour arrêter, retirez l'autorisation de localisation, à tout moment.
 
 Si vous avez saisi votre propre clé Gemini, elle accompagne chaque demande. Elle n'est **jamais stockée** sur le serveur, et le code du serveur ne s'en sert pas aujourd'hui.
 
@@ -47,6 +50,8 @@ Un serveur peut être réglé pour surveiller un compte suiveur CGM et envoyer d
 **Sous-traitants :**
 - **Supabase** — base de données + hébergement des edge functions pour les données pseudonymes.
 - **Les fournisseurs d'IA** — DeepSeek pour le texte, Anthropic ou Google Gemini pour la photo d'un repas, ou un autre modèle réglé sur le serveur. Ils reçoivent ce qu'il faut pour écrire une réponse, sans votre nom : mesures, repas, doses, activité, votre question, la photo, et dans le profil l'âge, le poids, la date du diagnostic, la rémission, le pays, les insulines et les ratios ; aussi vos derniers échanges avec l'app et la température dehors. Pour le quiz : l'année scolaire, son programme, la deuxième langue de l'école et la réussite aux dernières questions.
+- **OpenAI** (par ChatGPT), puis Anthropic ou DeepSeek s'il ne répond pas — pour l'assistant : votre question et les derniers messages de cette conversation, sans votre nom et sans aucune de vos données de santé, sauf si vous les écrivez vous-même.
+- **OpenStreetMap** — seulement quand un parent ouvre la carte : reçoit la zone affichée et l'adresse Internet de ce téléphone, pour envoyer les images de la carte.
 - **Open-Meteo** (météo) — reçoit la ville que vous avez saisie, si vous en avez saisi une.
 - **Open Food Facts** — reçoit les mots que vous avez écrits pour un repas, ou son code-barres, et votre pays, pour en chercher les glucides.
 - **Telegram** — seulement si les alertes ci-dessus sont activées.

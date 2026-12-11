@@ -3,9 +3,9 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accessSubject } from "../_shared/access.ts";
 import { chatJsonInTurn } from "../_shared/llm.ts";
 import {
-  agreed, buildPack, checkPrompt, type Draft, firstWeekOfChallenge, HELP_BATCH, helpPrompt, mergeAnswers, neverAsked, QUIZ_BATCH, type QuizCat,
-  quizMix, type QuizPack, type QuizParts, type QuizQuestion, quizWeek, readHelps, readQuestions, regionalCat, type Results, resultsIn, shuffled,
-  stillToWrite, WEEKS_PER_CHALLENGE, withHelp, withoutHelp, writePrompt,
+  agreed, buildPack, byDay, checkPrompt, type Draft, firstWeekOfChallenge, GREEN, greenMix, HELP_BATCH, helpPrompt, isGreen, mergeAnswers,
+  neverAsked, plainWeek, QUIZ_BATCH, type QuizCat, quizMix, type QuizPack, type QuizParts, type QuizQuestion, quizWeek, readHelps, readQuestions,
+  regionalCat, type Results, resultsIn, shuffled, stillToWrite, WEEKS_PER_CHALLENGE, withHelp, withoutHelp, writePrompt,
 } from "../_shared/quiz.ts";
 
 // Doctor Claude — THE CHALLENGE'S SETTINGS AND ITS WEEKLY QUIZ.
@@ -17,6 +17,7 @@ import {
 // keeps the answers sent along, and gives back the settings and the quizzes open right now. Next week's
 // questions are written in the background by the models, one after the other, long before they are due, and
 // so is the help that goes with each one (a hint, a short lesson, a second question).
+// The extra questions of the green days (_shared/quiz.ts) are written last, and kept as weeks of their own.
 // Only the school year, its programme and how the last questions went reach them: no name, no health
 // data. The programme is sent as typed in `school_topics`, so it must hold neither a name nor a school.
 
@@ -116,10 +117,12 @@ async function writeBatch(cat: QuizCat, missing: number, deal: Deal, weekOf: str
 
 /** Goes on with one week until it is whole or the time is up. */
 async function writeWeek(subject: string, week: number, deal: Deal, rows: Week[], endsAt: number): Promise<void> {
-  const mix = quizMix(regionalCat(deal.school_language));
-  const weekOf = new Date(Date.parse(`${deal.start_date.slice(0, 10)}T00:00:00Z`) + week * 7 * 86400000).toISOString().slice(0, 10);
+  const mix = (isGreen(week) ? greenMix : quizMix)(regionalCat(deal.school_language));
+  const weekOf = new Date(Date.parse(`${deal.start_date.slice(0, 10)}T00:00:00Z`) + plainWeek(week) * 7 * 86400000).toISOString().slice(0, 10);
   const parts: QuizParts = { ...(rows.find((r) => r.week === week)?.parts ?? {}) };
-  const past = rows.flatMap((r) => r.pack?.questions ?? []).reverse();
+  // The newest weeks first, and what another week has so far.
+  const past = rows.filter((r) => r.week !== week).sort((a, b) => plainWeek(b.week) - plainWeek(a.week))
+    .flatMap((r) => r.pack?.questions ?? Object.values(r.parts ?? {}).flat());
   const askedIn = (cat: QuizCat) => [...(parts[cat] ?? []), ...past.filter((q) => q.cat === cat)].map((q) => q.q.es);
   const busy = new Set<QuizCat>();
   const failed = new Set<QuizCat>();
@@ -147,7 +150,8 @@ async function writeWeek(subject: string, week: number, deal: Deal, rows: Week[]
   await Promise.all(Array.from({ length: LANES }, lane));
   const left = stillToWrite(parts, mix);
   if (left.length) return console.log(`quiz: week ${week}: still ${left.map((x) => `${x.missing} ${x.cat}`).join(", ")}`);
-  const pack = buildPack(`w${week}`, parts, [], mix);
+  const whole = buildPack(`w${week}`, parts, [], mix);
+  const pack = whole && isGreen(week) ? byDay(whole) : whole;
   const { error } = await db.from("mechabetics_quiz")
     .update({ pack, source: `ai:${[...writers].join(",")}` }).eq("subject", subject).eq("week", week).is("pack", null);
   if (error) console.error(`quiz: week ${week} not saved: ${error.message}`);
@@ -194,14 +198,17 @@ async function helpWeek(subject: string, week: number, deal: Deal, rows: Week[],
   console.log(`quiz: week ${week}: ${withoutHelp(pack, row.answers).length} still to help`);
 }
 
-/** What comes first: the help of the weeks being played, then next week's questions, then their help. */
+/** What comes first: the help of the weeks being played, then next week's questions and their help. The extra
+ *  questions come last, so that they never hold a week back. */
 async function prepare(subject: string, open: number, now: number, deal: Deal, rows: Week[], endsAt: number): Promise<void> {
   const unhelped = (w: number) => {
     const r = rows.find((x) => x.week === w);
     return !!r && withoutHelp(r.pack, r.answers).length > 0 && (r.tries ?? 0) < HELP_TRIES;
   };
   for (let w = now; w >= open; w--) if (unhelped(w)) return await work(subject, w, deal, rows, endsAt);
-  if (!rows.find((r) => r.week === now + 1)?.pack || unhelped(now + 1)) await work(subject, now + 1, deal, rows, endsAt);
+  for (const w of [now + 1, GREEN + now, GREEN + now + 1]) {
+    if (!rows.find((r) => r.week === w)?.pack || unhelped(w)) return await work(subject, w, deal, rows, endsAt);
+  }
 }
 
 /** One week's work, by one call at a time, and only by whoever takes the turn. */
@@ -258,9 +265,10 @@ Deno.serve(async (req: Request) => {
     // The challenge before this one stays readable: its result is settled from it, and an answer given
     // without network on the last evening still arrives.
     const from = Math.max(0, open - WEEKS_PER_CHALLENGE);
+    const shown = (r: Week) => plainWeek(r.week) >= from && plainWeek(r.week) <= now && !!r.pack;
     const sent = (body.answers && typeof body.answers === "object" ? body.answers : {}) as Record<string, unknown>;
     for (const row of rows) {
-      if (row.week < from || row.week > now || !row.pack || !sent[String(row.week)]) continue;
+      if (!row.pack || !shown(row) || !sent[String(row.week)]) continue;
       const known = row.answers ?? {};
       const merged = mergeAnswers(row.pack, known, sent[String(row.week)]);
       if (Object.keys(merged).length === Object.keys(known).length) continue;
@@ -272,11 +280,10 @@ Deno.serve(async (req: Request) => {
 
     await prepare(subject, open, now, deal, rows, endsAt);
 
-    return json({
-      ok: true, deal: settings, week: now,
-      weeks: rows.filter((r) => r.week >= from && r.week <= now && r.pack)
-        .map((r) => ({ week: r.week, id: r.pack!.id, questions: r.pack!.questions, answers: r.answers ?? {} })),
-    });
+    const list = (green: boolean) =>
+      rows.filter((r) => shown(r) && isGreen(r.week) === green)
+        .map((r) => ({ week: r.week, id: r.pack!.id, questions: r.pack!.questions, answers: r.answers ?? {} }));
+    return json({ ok: true, deal: settings, week: now, weeks: list(false), green: list(true) });
   } catch (e) {
     const msg = (e as Error)?.message ?? String(e);
     console.error(`quiz: ${msg}`);

@@ -35,7 +35,7 @@ class ClaimService {
         .build()
 
     /** Returns the capability token, or null on any failure (kept silent — never blocks the app). */
-    suspend fun claim(patientId: String, lluToken: String, region: String?, accountIdHash: String?): String? =
+    suspend fun claim(patientId: String, lluToken: String, region: String?, accountIdHash: String?, device: String): String? =
         withContext(Dispatchers.IO) {
             if (patientId.isBlank() || lluToken.isBlank() || accountIdHash.isNullOrBlank()) return@withContext null
             try {
@@ -45,6 +45,7 @@ class ClaimService {
                     .put("region", region ?: "")
                     .put("accountIdHash", accountIdHash)
                     .put("label", "android")
+                    .put("device", device)
                     .toString()
                 val req = Request.Builder()
                     .url("$FUNCTIONS_BASE/mechabetics-claim")

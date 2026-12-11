@@ -83,6 +83,30 @@ class CredentialsStore(context: Context) {
     fun quizMemory(key: String): String? = prefs.getString(KEY_QUIZ_PREFIX + key, null)
     fun setQuizMemory(key: String, json: String) { prefs.edit().putString(KEY_QUIZ_PREFIX + key, json).apply() }
 
+    /** The questions asked to the assistant and its answers, for one person, as JSON (see ChatCodec). They are
+     *  kept here and nowhere else. Same key as above. */
+    fun chatMemory(key: String): String? = prefs.getString(KEY_CHAT_PREFIX + key, null)
+    fun setChatMemory(key: String, json: String?) { prefs.edit().putString(KEY_CHAT_PREFIX + key, json).apply() }
+
+    /** Whether the server last said the assistant is open to this person. */
+    fun chatAllowed(key: String): Boolean = prefs.getBoolean(KEY_CHAT_ALLOWED_PREFIX + key, false)
+    fun setChatAllowed(key: String, v: Boolean) { prefs.edit().putBoolean(KEY_CHAT_ALLOWED_PREFIX + key, v).apply() }
+
+    /** People to call from the emergency window, "name\tnumber" per line. Typed on this phone, never sent. */
+    var relatives: String
+        get() = prefs.getString(KEY_RELATIVES, "") ?: ""
+        set(v) = prefs.edit().putString(KEY_RELATIVES, v).apply()
+
+    /** The child's phone has been asked once to share its place (Profile keeps the button). */
+    var placeAsked: Boolean
+        get() = prefs.getBoolean(KEY_PLACE_ASKED, false)
+        set(v) = prefs.edit().putBoolean(KEY_PLACE_ASKED, v).apply()
+
+    /** A number drawn once for this install: the server keeps one access token per phone. */
+    val installId: String
+        @Synchronized get() = prefs.getString(KEY_INSTALL_ID, null)
+            ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString(KEY_INSTALL_ID, it).apply() }
+
     /** Meal-time reminders (08/12/16/20h) on/off. Default on. */
     var mealRemindersEnabled: Boolean
         get() = prefs.getBoolean(KEY_MEAL_REMINDERS, true)
@@ -245,15 +269,17 @@ class CredentialsStore(context: Context) {
         set(v) = prefs.edit().putString(KEY_LAST_REPORT_LANG, v).apply()
 
     /** Per-device CAPABILITY TOKEN from mechabetics-claim (proves LibreLinkUp ownership of the
-     *  patient). Sent as x-mechabetics-access on every edge-function call. Paired with the patientId
-     *  it was issued for so it's never reused under a different profile. */
-    var accessToken: String?
-        get() = prefs.getString(KEY_ACCESS_TOKEN, null)
-        set(v) = prefs.edit().putString(KEY_ACCESS_TOKEN, v).apply()
+     *  patient). Sent as x-mechabetics-access on every edge-function call. One per person followed, so
+     *  it's never reused under a different profile. See [com.drclaude.ai.AccessKeys]. */
+    fun accessTokenOf(patientId: String?): String? = patientId?.let {
+        prefs.getString(KEY_ACCESS_TOKEN_PREFIX + it, null)
+            // Where versions before 5.4 kept the only one they had.
+            ?: prefs.getString("access_token", null)?.takeIf { _ -> prefs.getString("access_token_patient", null) == it }
+    }
 
-    var accessTokenPatient: String?
-        get() = prefs.getString(KEY_ACCESS_TOKEN_PATIENT, null)
-        set(v) = prefs.edit().putString(KEY_ACCESS_TOKEN_PATIENT, v).apply()
+    fun setAccessTokenOf(patientId: String, token: String) {
+        prefs.edit().putString(KEY_ACCESS_TOKEN_PREFIX + patientId, token).apply()
+    }
 
     /** True once the BYOK key is set OR Hosted mode is on — i.e. the AI can run. */
     val aiReady: Boolean get() = hostedMode || !geminiApiKey.isNullOrBlank()
@@ -443,13 +469,17 @@ class CredentialsStore(context: Context) {
         private const val KEY_LAST_REPORT_AT = "last_report_at"
         private const val KEY_LAST_REPORT_PATIENT = "last_report_patient"
         private const val KEY_LAST_REPORT_LANG = "last_report_lang"
-        private const val KEY_ACCESS_TOKEN = "access_token"
-        private const val KEY_ACCESS_TOKEN_PATIENT = "access_token_patient"
+        private const val KEY_ACCESS_TOKEN_PREFIX = "access_token_"
         private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_LOCKED_PATIENT = "locked_patient"
         // v3: the days are numbered differently from a v2 memory.
         private const val KEY_CHALLENGE_PREFIX = "challenge_v3_"
         private const val KEY_QUIZ_PREFIX = "quiz_v1_"
+        private const val KEY_CHAT_PREFIX = "chat_v1_"
+        private const val KEY_CHAT_ALLOWED_PREFIX = "chat_allowed_"
+        private const val KEY_RELATIVES = "relatives"
+        private const val KEY_PLACE_ASKED = "place_asked"
+        private const val KEY_INSTALL_ID = "install_id"
 
         /** This phone belongs to the carer: every followed patient is reachable and switchable. */
         const val ROLE_PARENT = "parent"

@@ -46,6 +46,62 @@ class QuizRulesTest {
         mem, quiz,
     )
 
+    // ── The green days ──
+
+    private fun green(n: Int, answers: Map<String, Int> = emptyMap()) =
+        QuizWeek(QuizRules.GREEN + n, List(35) { week(n).questions[0].copy(id = "g$n-$it") }, answers)
+
+    @Test
+    fun aGreenDay_opensFiveQuestionsTheDayAfter() {
+        val book = QuizBook(deal, listOf(week(0).copy(green = green(0)), week(1).copy(green = green(1))))
+        fun open(vararg days: Int) = book.opened { it in days }.weeks.map { w -> w.green!!.questions.map { it.id.substringAfter('-').toInt() } }
+        assertEquals(listOf(emptyList<Int>(), emptyList()), open())
+        assertEquals(listOf((5..9).toList(), emptyList()), open(0))
+        // The last day of a week opens the first five of the next one.
+        assertEquals(listOf(emptyList(), (0..4).toList()), open(6))
+        assertEquals(listOf((0..9).toList(), emptyList()), open(-1, 0))
+        // What was answered stays, whatever becomes of the day.
+        val played = QuizBook(deal, listOf(week(0).copy(green = green(0, mapOf("g0-7" to 1)))))
+        assertEquals(listOf("g0-7"), played.opened { false }.weeks[0].green!!.questions.map { it.id })
+    }
+
+    @Test
+    fun theExtraQuestions_makeUpForTheOthers_andNeverPassTheMost() {
+        fun extra(right: Int) = (0 until right).associate { "g0-$it" to 1 }
+        val some = answered(0, 3, 7)
+        assertEquals(0.75, QuizRules.points(some), 1e-9)
+        assertEquals(1.25, QuizRules.points(some.copy(green = green(0, extra(2)))), 1e-9)
+        assertEquals(2.5, QuizRules.points(some.copy(green = green(0, extra(35)))), 1e-9)
+        assertEquals(2.5, QuizRules.points(answered(0, 10).copy(green = green(0, extra(35)))), 1e-9)
+        assertEquals(0.0, QuizRules.stillToWin(answered(0, 10).copy(green = green(0))), 1e-9)
+        assertEquals(1.75, QuizRules.stillToWin(some.copy(green = green(0))), 1e-9)
+    }
+
+    @Test
+    fun theExtraAnswers_areKeptApart() {
+        val server = QuizBook(deal, listOf(week(0).copy(green = green(0, mapOf("g0-0" to 2)))))
+        val pending = mapOf(0 to mapOf("w0-1" to 1), QuizRules.GREEN to mapOf("g0-0" to 1, "g0-1" to 1))
+        val mine = QuizRules.withPending(server, pending).weeks[0]
+        assertEquals(mapOf("w0-1" to 1), mine.answers)
+        assertEquals(mapOf("g0-0" to 2, "g0-1" to 1), mine.green!!.answers)
+        assertEquals(mapOf(0 to mapOf("w0-1" to 1), QuizRules.GREEN to mapOf("g0-1" to 1)), QuizRules.stillPending(server, pending))
+    }
+
+    @Test
+    fun aGreenDay_isAFinishedDayInTheGreen() {
+        val (calm, _) = state(4, QuizScores())
+        val day = calm.current.days[1]!!
+        val green = day.dayScore(calm.current.ref)!! >= 0.695
+        assertEquals(green, day.isGreen(calm.current.ref))
+        assertEquals(green, calm.isGreenDay(1))
+        val perfect = day.copy(mealScore = 1.0, insulinScore = 1.0, hyperPct = 0.0, hypoPct = 0.0, severePct = 0.0)
+        assertTrue(perfect.isGreen(calm.current.ref))
+        assertFalse("not before it is over", perfect.copy(complete = false).isGreen(calm.current.ref))
+        assertFalse(day.copy(mealScore = 0.0, insulinScore = 0.0).isGreen(calm.current.ref))
+        assertFalse("a day to come", calm.isGreenDay(9))
+        assertFalse("another challenge", calm.isGreenDay(40))
+    }
+
     @Test
     fun everythingRight_isFivePoints_howeverManyQuestions() {
         fun of(size: Int, right: Int) = QuizRules.points(

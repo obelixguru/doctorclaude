@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drclaude.data.ChallengeCalendar
 import com.drclaude.data.ChallengeEngine
+import com.drclaude.data.ChallengeResult
 import com.drclaude.data.QuizQuestion
 import com.drclaude.data.QuizRules
 import com.drclaude.data.QuizWeek
@@ -73,7 +74,7 @@ internal fun QuizCount(count: Int, qs: QuizStrings) {
 }
 
 @Composable
-internal fun ChallengeTabs(tab: ChallengeTab, toPlay: Int, cs: QuizStrings, onTab: (ChallengeTab) -> Unit) {
+internal fun ChallengeTabs(tab: ChallengeTab, toPlay: Int, locked: Boolean, cs: QuizStrings, onTab: (ChallengeTab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).selectableGroup()
             .clip(RoundedCornerShape(14.dp)).background(TrackGrey).padding(3.dp),
@@ -87,10 +88,11 @@ internal fun ChallengeTabs(tab: ChallengeTab, toPlay: Int, cs: QuizStrings, onTa
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (selected) CardWhite else Color.Transparent)
                     .selectable(selected, role = Role.Tab) { onTab(item) }.heightIn(min = 45.dp),
             ) {
-                Icon(if (quiz) Lucide.GraduationCap else Lucide.Trophy, null, tint = ink, modifier = Modifier.size(18.dp))
+                val closed = quiz && locked && !selected
+                Icon(if (closed) Lucide.Lock else if (quiz) Lucide.GraduationCap else Lucide.Trophy, null, tint = ink, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (quiz) cs.tabQuiz else cs.tabChallenge, color = if (selected) InkPrimary else InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                if (quiz && toPlay > 0) {
+                if (quiz && !closed && toPlay > 0) {
                     Spacer(Modifier.width(6.dp))
                     QuizCount(toPlay, cs)
                 }
@@ -104,8 +106,12 @@ internal fun QuizTab(
     cal: ChallengeCalendar,
     /** The quizzes of the challenge running now, the newest first. */
     weeks: List<QuizWeek>,
+    /** Their challenge, for its green days. */
+    challenge: ChallengeResult?,
     now: Long,
     canPlay: Boolean,
+    /** The glucose is not green: no subject opens. */
+    locked: Boolean,
     loading: Boolean,
     lang: Lang,
     open: String?,
@@ -118,7 +124,12 @@ internal fun QuizTab(
     var expanded by rememberSaveable(newest) { mutableStateOf(newest) }
     val listScroll = rememberScrollState()
     // One subject of one week, "3/math".
-    val subject = open?.let { o -> weeks.firstOrNull { it.week.toString() == o.substringBefore('/') }?.only(o.substringAfter('/')) }
+    val subject = open?.let { o ->
+        val (n, cat) = o.split('/')
+        weeks.firstOrNull { it.week.toString() == n }?.let { if (cat == GREEN_PART) it.green else it.only(cat) }
+    }
+    var greenRule by remember { mutableStateOf(false) }
+    if (greenRule) ExplainDialog(explainGreenDay(challenge, qs)) { greenRule = false }
     if (subject != null && subject.questions.isNotEmpty()) {
         BackHandler(onBack = onClosed)
         key(open) { QuizSubject(subject, canPlay, lang, qs, onAnswer, onClosed) }
@@ -133,7 +144,7 @@ internal fun QuizTab(
         // Once both weeks are complete the same card leads with the next quiz date.
         val nextMs = QuizRules.weekStartMs(current + 1, cal)
         val left = leftText(nextMs - now, challengeStringsFor(lang))
-        val allDone = weeks.any { it.week == current } && weeks.all { it.done }
+        val allDone = weeks.any { it.week == current } && weeks.all { it.waiting == 0 }
         val nextDay = if (allDone) SimpleDateFormat("EEEE d MMM", localeOf(lang)).format(Date(nextMs)) else null
         if (weeks.isNotEmpty()) BonusCard(weeks.sumOf { QuizRules.points(it) }, left, nextDay, lang, qs)
         if (weeks.none { it.week == current }) {
@@ -144,9 +155,10 @@ internal fun QuizTab(
         }
         for (w in weeks) {
             WeekCard(
-                w, w.week - index * QuizRules.WEEKS + 1, cal, canPlay, lang, qs, expanded == w.week,
+                w, w.week - index * QuizRules.WEEKS + 1, cal, canPlay, locked, lang, qs, expanded == w.week,
                 onToggle = { expanded = if (expanded == w.week) null else w.week },
                 onOpen = { onOpen("${w.week}/$it") },
+                onGreenRule = { greenRule = true }.takeIf { w.week == current },
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -226,8 +238,10 @@ private fun BonusCardsArt() {
 
 @Composable
 private fun WeekCard(
-    w: QuizWeek, number: Int, cal: ChallengeCalendar, canPlay: Boolean, lang: Lang, qs: QuizStrings,
+    w: QuizWeek, number: Int, cal: ChallengeCalendar, canPlay: Boolean, locked: Boolean, lang: Lang, qs: QuizStrings,
     expanded: Boolean, onToggle: () -> Unit, onOpen: (String) -> Unit,
+    /** How to open the extra questions, while the week can still bring some. */
+    onGreenRule: (() -> Unit)?,
 ) {
     val dates = shortRange(QuizRules.weekStartMs(w.week, cal), QuizRules.weekStartMs(w.week + 1, cal), lang)
     Surface(color = CardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
@@ -238,7 +252,7 @@ private fun WeekCard(
             ) {
                 Text(qs.weekFmt.format(number), color = InkPrimary, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 // Folded, the week still says what waits inside.
-                if (!expanded && canPlay && w.toPlay > 0) QuizCount(w.toPlay, qs)
+                if (!expanded && canPlay && w.waiting > 0) QuizCount(w.waiting, qs)
                 Text(dates, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
                 Icon(if (expanded) Lucide.ChevronUp else Lucide.ChevronDown, null, tint = InkMuted, modifier = Modifier.size(18.dp))
             }
@@ -251,10 +265,40 @@ private fun WeekCard(
                 }
                 for ((i, cat) in w.cats.withIndex()) {
                     if (i > 0) HorizontalDivider(modifier = Modifier.padding(start = 60.dp, end = 15.dp), color = BorderLight)
-                    SubjectRow(cat, w.only(cat), canPlay, qs) { onOpen(cat) }
+                    SubjectRow(cat, w.only(cat), canPlay, locked, qs) { onOpen(cat) }
+                }
+                val green = w.green
+                val opened = green != null && green.questions.isNotEmpty()
+                if (opened || (green != null && onGreenRule != null)) {
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp, end = 15.dp), color = BorderLight)
+                    if (opened) SubjectRow(GREEN_PART, green!!, canPlay, locked, qs) { onOpen(GREEN_PART) }
+                    else GreenRuleRow(qs, onGreenRule!!)
                 }
             }
         }
+    }
+}
+
+/** The extra questions of the green days, next to the subjects. */
+private const val GREEN_PART = "green"
+
+private fun partName(cat: String, qs: QuizStrings): String = if (cat == GREEN_PART) qs.greenDays else qs.cats[cat] ?: cat
+
+/** What a set of questions is listed under. */
+private fun partOf(w: QuizWeek): String = if (w.isGreen) GREEN_PART else w.questions.first().cat
+
+@Composable
+private fun GreenRuleRow(qs: QuizStrings, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 49.dp).padding(horizontal = 15.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(33.dp).background(LightBg, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+            Icon(subjectIcon(GREEN_PART), null, tint = InkMuted, modifier = Modifier.size(18.dp))
+        }
+        Text(qs.greenDay, color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(greenGain(qs), color = QuizInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Icon(Lucide.Info, null, tint = InkMuted, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -272,11 +316,12 @@ private fun subjectIcon(cat: String): ImageVector = when (cat) {
     "catalan" -> Lucide.Flower
     "galician" -> Lucide.Shell
     "basque" -> Lucide.Mountain
+    GREEN_PART -> Lucide.CalendarCheck
     else -> Lucide.GraduationCap
 }
 
 @Composable
-private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrings, onOpen: () -> Unit) {
+private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, locked: Boolean, qs: QuizStrings, onOpen: () -> Unit) {
     val retry = canPlay && w.chances > 0 && w.left == 0
     val hasAnswers = w.answered > 0
     val readOnly = !canPlay || w.done
@@ -289,7 +334,7 @@ private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrin
             Icon(subjectIcon(cat), null, tint = InkMuted, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(qs.cats[cat] ?: cat, color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(partName(cat, qs), color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
             if (hasAnswers) {
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.width(76.dp).height(3.dp).clip(CircleShape).background(TrackGrey)) {
@@ -312,8 +357,8 @@ private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrin
             modifier = if (hasAnswers) Modifier.clearAndSetSemantics { contentDescription = score } else Modifier,
         )
         Icon(
-            if (w.done) Lucide.Check else Lucide.ChevronRight, null,
-            tint = when { retry -> inkOf(ChanceColor); w.done -> AccentGreen; else -> InkMuted }, modifier = Modifier.size(17.dp),
+            if (locked) Lucide.Lock else if (w.done) Lucide.Check else Lucide.ChevronRight, null,
+            tint = when { locked -> InkDim; retry -> inkOf(ChanceColor); w.done -> AccentGreen; else -> InkMuted }, modifier = Modifier.size(17.dp),
         )
     }
 }
@@ -501,7 +546,7 @@ private fun QuizEnd(week: QuizWeek, qs: QuizStrings, onEnd: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             Text("${week.right}/${week.questions.size}", color = QuizColor, fontSize = 44.sp, fontWeight = FontWeight.Black)
-            week.questions.firstOrNull()?.let { Pill(qs.cats[it.cat] ?: it.cat, QuizColor, icon = subjectIcon(it.cat)) }
+            partOf(week).let { Pill(partName(it, qs), QuizColor, icon = subjectIcon(it)) }
             Spacer(Modifier.height(18.dp))
             QuestionTrack(week)
             Spacer(Modifier.height(18.dp))
@@ -527,12 +572,12 @@ private fun AnswerLine(icon: ImageVector, label: String, text: String, color: Co
 @Composable
 private fun ReviewHeader(week: QuizWeek, qs: QuizStrings) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp), modifier = Modifier.padding(vertical = 2.dp)) {
-        val cat = week.questions.first().cat
+        val cat = partOf(week)
         Box(Modifier.size(38.dp).background(QuizWash, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
             Icon(subjectIcon(cat), null, tint = QuizInk, modifier = Modifier.size(20.dp))
         }
         Column {
-            Text("${qs.solutions} · ${qs.cats[cat] ?: cat}", color = InkPrimary, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black)
+            Text("${qs.solutions} · ${partName(cat, qs)}", color = InkPrimary, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black)
             Text(
                 if (week.left == 0) qs.answeredFmt.format(week.right, week.questions.size) else progressText(week, qs),
                 color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp,

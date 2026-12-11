@@ -1540,6 +1540,12 @@ data class QuizStrings(
     val solution: String,
     val given: String,
     val givenRight: String,
+    /** The extra questions a green day opens. */
+    val greenDay: String,
+    val greenDays: String,
+    val greenRule: String,
+    /** Why the quiz does not open now. */
+    val pausedTitle: String,
     val cats: Map<String, String>,
 )
 
@@ -1579,6 +1585,10 @@ private val QuizStringsFr = QuizStrings(
     solution = "Solution",
     given = "Réponse donnée",
     givenRight = "Bien répondu",
+    greenDay = "Journée verte",
+    greenDays = "Journées vertes",
+    greenRule = "Finis une journée en vert dans le calendrier : le lendemain, 5 questions de plus pour rattraper des points.",
+    pausedTitle = "QUIZ EN PAUSE",
     cats = mapOf("math" to "Maths", "science" to "Sciences", "world" to "Histoire-géo", "spanish" to "Espagnol", "basque" to "Basque", "catalan" to "Catalan", "galician" to "Galicien", "valencian" to "Valencien", "english" to "Anglais"),
 )
 
@@ -1618,6 +1628,10 @@ private val QuizStringsEs = QuizStrings(
     solution = "Solución",
     given = "Respuesta dada",
     givenRight = "Bien respondida",
+    greenDay = "Día verde",
+    greenDays = "Días verdes",
+    greenRule = "Termina un día en verde en el calendario: al día siguiente, 5 preguntas más para recuperar puntos.",
+    pausedTitle = "QUIZ EN PAUSA",
     cats = mapOf("math" to "Mates", "science" to "Ciencias", "world" to "Historia y geo", "spanish" to "Lengua", "basque" to "Euskera", "catalan" to "Catalán", "galician" to "Gallego", "valencian" to "Valenciano", "english" to "Inglés"),
 )
 

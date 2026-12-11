@@ -33,6 +33,7 @@ import com.drclaude.data.GlucoseReading
 import com.drclaude.data.GlucoseRepository
 import com.drclaude.data.HealthConnectManager
 import com.drclaude.data.LibreLinkUpClient
+import com.drclaude.data.PlaceSharer
 import com.drclaude.data.MealReminderReceiver
 import com.drclaude.data.Predictor
 import com.drclaude.data.Trend
@@ -43,6 +44,9 @@ import com.drclaude.data.local.LocalHistoryDb
 import com.drclaude.ui.AppHeader
 import com.drclaude.ui.ConsentScreen
 import com.drclaude.ui.DeviceRoleScreen
+import com.drclaude.ui.ChatScreen
+import com.drclaude.ui.PlaceAskDialog
+import com.drclaude.ui.PlaceScreen
 import com.drclaude.ui.RolePatient
 import com.drclaude.ui.DashboardScreen
 import com.drclaude.ui.AudioPlayingBanner
@@ -71,13 +75,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import com.drclaude.ai.MealsService
 import com.drclaude.ai.ApiAccess
-import com.drclaude.ai.ClaimService
+import com.drclaude.ai.FamilyApi
 import com.drclaude.ai.ChallengeService
 import com.drclaude.data.AppUpdater
 import com.drclaude.ui.UpdateBanner
@@ -110,7 +115,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var localDb: LocalHistoryDb
     private val profile = ProfileService()
     private val meals = MealsService()
-    private val claim = ClaimService()
+    private val app by lazy { application as MechabeticsApp }
     private lateinit var challenge: ChallengeService
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -120,7 +125,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val app = application as MechabeticsApp
         store = app.store
         client = app.client
         localDb = app.localDb
@@ -136,7 +140,7 @@ class MainActivity : ComponentActivity() {
         voice = VoiceInput(this)
         // Restore the capability token for the current patient so the very first edge-function calls
         // already carry it (per-user auth, Phase B).
-        ApiAccess.token = store.accessToken?.takeIf { store.accessTokenPatient == store.patientId }
+        ApiAccess.token = store.patientId?.let { store.accessTokenOf(it) }
 
         // Needed so the hypo/hyper alarm notification + full-screen alert can show (API 33+).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -465,20 +469,13 @@ class MainActivity : ComponentActivity() {
             val pid = state.patientId
             if (state.isLoggedIn && pid != null) {
                 // Immediately use the stored token for THIS patient (so the first calls already carry it)…
-                ApiAccess.token = store.accessToken?.takeIf { store.accessTokenPatient == pid }
+                ApiAccess.token = store.accessTokenOf(pid)
                 // …then (re)claim a fresh token, even if a stored one exists. Claims rotate per (patient,
                 // account), so a device whose token was rotated away by another install would be stranded
                 // on a stale token forever now that the server requires a valid one. Re-claiming on each
                 // cold open makes it self-heal. Best-effort: on failure the stored token (applied above)
                 // is kept, never wiped, so a transient LLU outage can't lock the user out.
-                if (store.token != null) {
-                    val tok = claim.claim(pid, store.token!!, store.region, store.accountIdHash)
-                    if (tok != null) {
-                        store.accessToken = tok
-                        store.accessTokenPatient = pid
-                        ApiAccess.token = tok
-                    }
-                }
+                app.keys.renew(pid)
             }
         }
 
@@ -692,10 +689,37 @@ class MainActivity : ComponentActivity() {
         var challengeFor by remember { mutableStateOf<String?>(null) }
         var challengeTick by remember { mutableStateOf(0) }
         var challengeEntry by remember { mutableStateOf<ChallengeTab?>(null) }
-        // On the child's phone the page opens in range only. One already open stays open; leaving the app for
-        // a while closes it, or it would still be there the next morning, whatever the glucose.
-        val challengeLock = if (childDevice) ChallengeLock.of(state.current, System.currentTimeMillis()) else null
+        // The quiz opens while the glucose is green, on every phone; so does the whole page on the child's. Looked
+        // at again with each reading, when the app comes back, and every few seconds: a signal can get lost. What is
+        // already open stays open; leaving the app for a while closes it, or it would still be there the next
+        // morning, whatever the glucose.
+        var challengeLock by remember { mutableStateOf(ChallengeLock.of(state.current, System.currentTimeMillis())) }
+        LaunchedEffect(state.patientId, state.current?.timestampMs, state.current?.valueMgDl) {
+            this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    challengeLock = ChallengeLock.of(state.current, System.currentTimeMillis())
+                    delay(10_000L)
+                }
+            }
+        }
         LaunchedEffect(longAway.intValue) { if (childDevice && longAway.intValue > 0) challengeEntry = null }
+        // ── THE ASSISTANT AND THE CHILD'S PLACE ── Both close when the app moves to somebody else's record.
+        val chatState by app.chat.state.collectAsStateWithLifecycle()
+        var chatAllowed by remember { mutableStateOf(false) }
+        var chatOpen by remember { mutableStateOf(false) }
+        var placeOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(state.patientId, state.isLoggedIn) {
+            chatOpen = false; placeOpen = false; chatAllowed = false
+            val pid = state.patientId
+            if (state.isLoggedIn && pid != null) {
+                app.chat.open(pid)
+                chatAllowed = store.chatAllowed(FamilyApi.memoryKey(pid))
+                chatAllowed = app.chat.allowed(pid)
+            }
+        }
+        // The map is for a parent's phone. A child's phone has nothing to open, and no parent's place exists anywhere.
+        val openPlace: (() -> Unit)? = if (deviceRole == CredentialsStore.ROLE_PARENT) ({ placeOpen = true }) else null
+
         // Celebrations closed in this session (a refresh already in flight may still carry one).
         val challengeSeen = remember { mutableStateListOf<String>() }
         LaunchedEffect(state.patientId, challengeEligible, dataVersion, challengeTick, profileExpectsBasal) {
@@ -726,6 +750,8 @@ class MainActivity : ComponentActivity() {
                 challengeLoading = false
             }
         }
+        // The extra questions: only those a green day has opened.
+        val openQuiz = remember(quizBook, challengeState) { quizBook.opened { challengeState?.isGreenDay(it) == true } }
         // Readings arrive every minute — far too often for a two-week score: every 10 min, app in view.
         val challengeDeal = quizBook.deal?.takeIf { challengeEligible }
         LaunchedEffect(challengeEligible) {
@@ -836,6 +862,13 @@ class MainActivity : ComponentActivity() {
                 !PowerExemption.isExempt(this@MainActivity)
             ) showBatteryPrompt = true
         }
+        // Then, on a child's phone and once, its place for the parents. Never over an alarm.
+        var showPlaceAsk by remember { mutableStateOf(false) }
+        LaunchedEffect(state.isLoggedIn, consented, deviceRole, showBatteryPrompt, currentAlert.isUrgent) {
+            showPlaceAsk = consented && state.isLoggedIn && deviceRole == CredentialsStore.ROLE_CHILD && !store.placeAsked &&
+                (store.batteryPromptShown || PowerExemption.isExempt(this@MainActivity)) && !currentAlert.isUrgent &&
+                !PlaceSharer.allowed(this@MainActivity)
+        }
 
         CompositionLocalProvider(LocalStrings provides stringsFor(lang), LocalLang provides lang) {
         if (!consented) {
@@ -896,7 +929,10 @@ class MainActivity : ComponentActivity() {
                 // WARNING/DANGER value; a calm in-range glucose keeps it a normal grey/green tab.
                 val navGlucoseAlert = navStale ||
                     (state.current?.let { statusOf(it.valueMgDl) != GlucoseStatus.GOOD } ?: false)
-                DoctorClaudeBottomBar(tab, navGlucoseColor, navGlucoseAlert) { tab = it; showAllHistory = false; showNotifSettings = false; challengeEntry = null }
+                // Writing a question needs the room, and the page has its own way back.
+                if (!chatOpen) DoctorClaudeBottomBar(tab, navGlucoseColor, navGlucoseAlert) {
+                    tab = it; showAllHistory = false; showNotifSettings = false; challengeEntry = null; placeOpen = false
+                }
             }) { pad ->
                 Box(Modifier.padding(pad)) {
                   Column(Modifier.fillMaxSize()) {
@@ -931,11 +967,31 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val entry = challengeEntry
-                    if (entry != null && challengeDeal != null) {
+                    if (chatOpen) {
+                        BackHandler { chatOpen = false }
+                        ChatScreen(
+                            state = chatState, lang = lang,
+                            onAsk = { app.chat.ask(it, lang.code.lowercase()) },
+                            onAgain = { think -> app.chat.again(lang.code.lowercase(), think) },
+                            onClear = { app.chat.clear() },
+                            onBack = { chatOpen = false },
+                            modifier = Modifier.consumeWindowInsets(pad),
+                        )
+                    } else if (placeOpen) {
+                        BackHandler { placeOpen = false }
+                        PlaceScreen(
+                            people = state.connections.map {
+                                RolePatient(it.patientId, "${it.firstName} ${it.lastName}".trim().ifBlank { it.patientId })
+                            }.sortedBy { it.label.lowercase() },
+                            lang = lang,
+                            onBack = { placeOpen = false },
+                        )
+                    } else if (entry != null && challengeDeal != null) {
                         BackHandler { challengeEntry = null }
                         ChallengeScreen(
                             state = challengeState,
-                            quiz = quizBook,
+                            quiz = openQuiz,
+                            lock = challengeLock,
                             initialTab = entry,
                             canPlay = childDevice,
                             onAnswer = { week, question, choice ->
@@ -1026,10 +1082,12 @@ class MainActivity : ComponentActivity() {
                 challengeLastPct = challengeLastPct,
                 challengeLoading = challengeLoading,
                 challengeLock = challengeLock,
-                challengeQuiz = quizBook,
+                challengeQuiz = openQuiz,
                 canPlayQuiz = childDevice,
                 onOpenChallenge = { challengeEntry = ChallengeTab.CHALLENGE; challengeTick++ },
                 onOpenQuiz = { challengeEntry = ChallengeTab.QUIZ; challengeTick++ },
+                onOpenChat = if (chatAllowed) ({ chatOpen = true }) else null,
+                onPlace = openPlace,
                 error = state.error,
                 aiText = aiText,
                 aiAt = aiAt,
@@ -1199,6 +1257,7 @@ class MainActivity : ComponentActivity() {
                             }.sortedBy { it.label.lowercase() },
                             isChildDevice = store.isChildDevice,
                             onChangeRole = { if (!store.isChildDevice) deviceRole = null },
+                            onPlace = openPlace,
                             onSwitchPatient = { pid ->
                                 // Belt to the UI's brace: a child device must never switch patient,
                                 // whatever path reaches this callback. This is what the role
@@ -1298,6 +1357,7 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+        if (showPlaceAsk) PlaceAskDialog(lang) { store.placeAsked = true; showPlaceAsk = false }
         }
         }
     }
@@ -1324,6 +1384,8 @@ class MainActivity : ComponentActivity() {
         if (store.token != null) lifecycleScope.launch { repo.refresh() }
         // Back from Android's "allow to install apps" setting, the update carries on by itself.
         AppUpdater.onAppResumed(this)
+        // Back from Android's settings: what is shared may have changed.
+        app.placeSharer.refresh()
     }
 
     /** While the app is on screen: a new version on the server? On every opening, then every 5 min, so that

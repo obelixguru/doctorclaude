@@ -130,8 +130,8 @@ object QuizCodec {
         for ((w, a) in p) put(w.toString(), JSONObject().apply { for ((q, c) in a) put(q, c) })
     }
 
-    /** {ok, deal: {start, rewards, ref}, weeks: [{week, questions, answers}]} — a week or a question
-     *  that does not read is left out, never half shown. */
+    /** {ok, deal: {start, rewards, ref}, weeks: [{week, questions, answers}], green: [the same]} — a week or
+     *  a question that does not read is left out, never half shown. */
     fun book(o: JSONObject): QuizBook {
         val deal = o.optJSONObject("deal")?.let { d ->
             val start = runCatching { LocalDate.parse(d.optString("start").take(10)) }.getOrNull() ?: return@let null
@@ -142,12 +142,14 @@ object QuizCodec {
                 ref = d.optDouble("ref").takeIf { !it.isNaN() },
             )
         }
-        val weeks = o.optJSONArray("weeks").objects().mapNotNull { w ->
-            val questions = w.optJSONArray("questions").objects().mapNotNull { question(it) }
-            if (questions.isEmpty() || !w.has("week")) null
-            else QuizWeek(w.getInt("week"), questions, answers(w.optJSONObject("answers")))
-        }
-        return QuizBook(deal, weeks)
+        val green = weeks(o.optJSONArray("green")).associateBy { it.week }
+        return QuizBook(deal, weeks(o.optJSONArray("weeks")).map { it.copy(green = green[QuizRules.GREEN + it.week]) })
+    }
+
+    private fun weeks(list: JSONArray?): List<QuizWeek> = list.objects().mapNotNull { w ->
+        val questions = w.optJSONArray("questions").objects().mapNotNull { question(it) }
+        if (questions.isEmpty() || !w.has("week")) null
+        else QuizWeek(w.getInt("week"), questions, answers(w.optJSONObject("answers")))
     }
 
     private fun question(q: JSONObject): QuizQuestion? {

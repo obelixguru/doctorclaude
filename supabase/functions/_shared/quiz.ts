@@ -32,6 +32,19 @@ export function quizMix(regional?: RegionalCat | null): QuizMix {
     ? { math: 10, science: 8, world: 8, spanish: 5, [regional]: 4, english: 5 }
     : { math: 10, science: 8, world: 8, spanish: 9, english: 5 };
 }
+/** A finished day that is green in the calendar opens this many extra questions the day after. The phone knows
+ *  which days are green; the questions are written ahead for every day of the week. */
+export const GREEN_PER_DAY = 5;
+/** The extra questions of week n are kept, and answered, as week GREEN + n. */
+export const GREEN = 1000;
+export const isGreen = (week: number) => week >= GREEN;
+export const plainWeek = (week: number) => isGreen(week) ? week - GREEN : week;
+/** One question of each subject a day; the two languages of the region share theirs. */
+export function greenMix(regional?: RegionalCat | null): QuizMix {
+  return regional
+    ? { math: 7, science: 7, world: 7, spanish: 4, [regional]: 3, english: 7 }
+    : { math: 7, science: 7, world: 7, spanish: 7, english: 7 };
+}
 /** Asked a few at a time, one subject at a time, so that each answer comes back well within a minute. */
 export const QUIZ_BATCH = 6;
 export const DAYS_PER_WEEK = 7;
@@ -345,6 +358,16 @@ export function buildPack(id: string, parts: QuizParts, bank: Draft[], mix: Quiz
       id: `${id}-${i + 1}`, cat, q, choices, ok, why, ...(tip ? { tip } : {}), ...(lesson ? { lesson } : {}), ...(again ? { again } : {}),
     })),
   };
+}
+
+/** The same questions, day after day: each day has one of every subject. */
+export function byDay(pack: QuizPack): QuizPack {
+  const of = (...cats: string[]) => pack.questions.filter((q) => cats.includes(q.cat));
+  const spanish = of("spanish"), regional = of(...REGIONAL);
+  const languages = Array.from({ length: Math.max(spanish.length, regional.length) }, (_, i) => [spanish[i], regional[i]]).flat().filter((q) => !!q);
+  const lists = [of("math"), of("science"), of("world"), languages, of("english")];
+  const days = Math.max(...lists.map((l) => l.length));
+  return { ...pack, questions: Array.from({ length: days }, (_, d) => lists.map((l) => l[d])).flat().filter((q): q is QuizQuestion => !!q) };
 }
 
 /** The answers on record plus the new ones. THE FIRST ANSWER COUNTS: one already given never changes. The second

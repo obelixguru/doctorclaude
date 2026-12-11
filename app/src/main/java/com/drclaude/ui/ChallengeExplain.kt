@@ -127,6 +127,14 @@ internal fun explainSport(r: ChallengeResult, cs: ChallengeStrings) = Explain(
 internal fun explainQuiz(r: ChallengeResult, lang: Lang, qs: QuizStrings) =
     Explain(Lucide.GraduationCap, qs.part, "${quizPointsText(r.quizPts, lang)} / ${QuizRules.MAX_BONUS.toInt()} pts", QuizInk, qs.rule)
 
+/** "+5 questions", what a green day opens. */
+internal fun greenGain(qs: QuizStrings): String = "+" + qs.questionsFmt.format(QuizRules.PER_GREEN_DAY)
+
+internal fun explainGreenDay(r: ChallengeResult?, qs: QuizStrings) = Explain(
+    Lucide.CalendarCheck, qs.greenDay, greenGain(qs), FlatGreen, qs.greenRule,
+    listOfNotNull(r?.let { ExplainLine(qs.greenDays, "${it.greenDays}", FlatGreen.takeIf { _ -> r.greenDays > 0 }) }),
+)
+
 internal fun explainDay(d: ChallengeDay, r: ChallengeResult, lang: Lang, cs: ChallengeStrings): Explain {
     val score = d.dayScore(r.ref)?.let { (it * 100).roundToInt() }
     fun dose(title: String, noted: Boolean) = ExplainLine(title, if (noted) cs.noted else cs.lineNone, if (noted) FlatGreen else FlatRed)
@@ -144,6 +152,7 @@ internal fun explainDay(d: ChallengeDay, r: ChallengeResult, lang: Lang, cs: Cha
             d.hyperPct?.let { ExplainLine(cs.lineHyper, pctText(it, lang), ZigHyper) },
             d.hypoPct?.let { hypoLine(it, lang, cs) },
             ExplainLine(cs.partSport, cs.yes, FlatGreen).takeIf { d.sport },
+            quizStringsFor(lang).let { ExplainLine(it.part, greenGain(it), FlatGreen) }.takeIf { d.isGreen(r.ref) },
         ),
     )
 }

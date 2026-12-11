@@ -57,6 +57,7 @@ class MonitorService : Service() {
     private var pollJob: Job? = null
     private var watchJob: Job? = null
     private var updateJob: Job? = null
+    private var placeJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -110,6 +111,10 @@ class MonitorService : Service() {
                     delay(15 * 60_000L)
                 }
             }
+        }
+        // Where this phone is, for the parent's: a child's phone only, the others have nothing to send (data/PlaceSharer.kt).
+        if (placeJob?.isActive != true) {
+            placeJob = scope.launch { (application as MechabeticsApp).placeSharer.run() }
         }
         if (watchJob?.isActive != true) {
             watchJob = scope.launch {
@@ -227,6 +232,7 @@ class MonitorService : Service() {
         pollJob?.cancel(); pollJob = null
         watchJob?.cancel(); watchJob = null
         updateJob?.cancel(); updateJob = null
+        placeJob?.cancel(); placeJob = null
         MonitorWatchdogReceiver.cancel(this)
         releaseWakeLock()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)

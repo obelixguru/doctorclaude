@@ -30,10 +30,10 @@ export async function tokenSubject(req: Request, db: any): Promise<string | null
   }
 }
 
-// Tokens are rotated by `mechabetics-claim`, which deletes the previous token of the same account:
-// a second install sharing that account makes the first one send a token that no longer resolves.
-// With the flag at false that device keeps reading its own data through the subject it names; with
-// true it would get "forbidden_subject" and empty results.
+// Tokens are rotated by `mechabetics-claim`, which deletes the previous token of the same phone. An app
+// older than 5.4 does not say which phone it is, so a second install sharing its account makes the first one
+// send a token that no longer resolves. With the flag at false that device keeps reading its own data
+// through the subject it names; with true it would get "forbidden_subject" and empty results.
 const REQUIRE_TOKEN = (globalThis as any).Deno?.env.get("MECHABETICS_REQUIRE_TOKEN") === "true";
 
 /**
@@ -53,4 +53,14 @@ export async function accessSubject(req: Request, db: any, bodySubject: string |
   console.log(`access: noToken hadHeader=${!!req.headers.get("x-mechabetics-access")} requireToken=${REQUIRE_TOKEN}`);
   if (REQUIRE_TOKEN) throw new Error("forbidden_subject");
   return bodySubject;
+}
+
+/**
+ * The subject a token grants, with no way around it whatever the flag says: for what must never be answered on
+ * the strength of a name in a body (where a child is, a model somebody pays for).
+ */
+export async function provenSubject(req: Request, db: any, bodySubject: string | null): Promise<string> {
+  const ts = await tokenSubject(req, db);
+  if (!ts || (bodySubject && bodySubject !== ts)) throw new Error("forbidden_subject");
+  return ts;
 }

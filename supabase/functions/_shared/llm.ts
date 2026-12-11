@@ -30,6 +30,8 @@
 // is read when there is one, through globalThis.
 
 export interface LlmRequest {
+  /** The answer is a text for someone to read, not a JSON object. */
+  plain?: boolean;
   /** Ground the answer in Google Search (Gemini only). For facts that live in the world and change
    *  by country — a packaged product's carbohydrate content — not for reasoning. Grounding forbids
    *  responseMimeType=json, so the caller must tolerate JSON wrapped in prose. */
@@ -325,7 +327,9 @@ async function askLink(req: LlmRequest, link: DominoLink, timeoutMs: number, sig
     });
     const body = await r.text();
     if (!r.ok) throw new LlmError(classifyLlmError(r.status, body), `${link.name} ${r.status}: ${body.slice(0, 200)}`, r.status);
-    const json = jsonObjectIn(serverContent(body));
+    const said = serverContent(body);
+    if (req.plain) return said;
+    const json = jsonObjectIn(said);
     if (!json || emptyAnswer(json)) throw new LlmError("ai_down", `${link.name}: no JSON object in the answer`);
     return json;
   } finally {
@@ -466,7 +470,8 @@ export async function chatJsonInTurn(
     }
   }
   if (left() < 1000) throw last;
-  const text = jsonObjectIn(await remoteWithin(req, cfg, left())) ?? "";
+  const said = await remoteWithin(req, cfg, left());
+  const text = req.plain ? said.trim() : jsonObjectIn(said) ?? "";
   if (emptyAnswer(text) || !accept(text)) throw new LlmError("ai_down", "deepseek: answer not usable");
   return { text, by: "deepseek" };
 }
@@ -497,7 +502,7 @@ async function deepseekJson(req: LlmRequest, key: string, model: string): Promis
       messages,
       temperature: req.temperature ?? 0.3,
       max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
-      response_format: { type: "json_object" },
+      ...(req.plain ? {} : { response_format: { type: "json_object" } }),
     }),
   }, req.timeoutMs);
   if (!r.ok) {

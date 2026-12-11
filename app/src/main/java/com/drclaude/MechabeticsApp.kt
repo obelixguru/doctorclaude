@@ -1,9 +1,14 @@
 package com.drclaude
 
 import android.app.Application
+import com.drclaude.ai.AccessKeys
+import com.drclaude.ai.ChatService
+import com.drclaude.ai.FamilyApi
+import com.drclaude.ai.PlaceService
 import com.drclaude.data.CredentialsStore
 import com.drclaude.data.GlucoseRepository
 import com.drclaude.data.LibreLinkUpClient
+import com.drclaude.data.PlaceSharer
 import com.drclaude.data.local.LocalHistoryDb
 
 /**
@@ -22,4 +27,9 @@ class MechabeticsApp : Application() {
     val repo: GlucoseRepository by lazy {
         GlucoseRepository(client, store, localDb).also { it.bootstrap() }
     }
+    val keys: AccessKeys by lazy { AccessKeys(store) }
+    private val family: FamilyApi by lazy { FamilyApi(keys) }
+    val chat: ChatService by lazy { ChatService(store, family) }
+    val places: PlaceService by lazy { PlaceService(family) }
+    val placeSharer: PlaceSharer by lazy { PlaceSharer(this, store, places) }
 }
