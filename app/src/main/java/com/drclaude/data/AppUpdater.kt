@@ -84,6 +84,8 @@ object AppUpdater {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    /** The previous version being installed on request ([goBack]). */
+    @Volatile private var back: UpdateInfo? = null
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -169,11 +171,38 @@ object AppUpdater {
         }
     }
 
+    /** The previous version, when the server keeps one for this build (never throws; null = no way back). */
+    suspend fun wayBack(): UpdateInfo? = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url(UpdateRules.backUrl(appId) + "?t=" + System.currentTimeMillis() / 60_000L)
+                .header("Cache-Control", "no-cache")
+                .build()
+            http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string()?.let { parse(it) } else null }
+                ?.takeIf { UpdateRules.accept(it, appId, running) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "way back not read", e)
+            null
+        }
+    }
+
+    /** "Back to 5.0" (Profile): the same download, checks and installation as an update. */
+    fun goBack(context: Context, info: UpdateInfo) {
+        if (job?.isActive == true) return
+        back = info
+        _state.value = State.Available(info)
+        start(context)
+    }
+
     /** The server no longer announces anything newer: no banner, no stale notification. */
     private fun withdraw(context: Context) {
         prefs(context).edit().remove(K_MANIFEST).apply()
-        when (_state.value) {
-            is State.Available, is State.Failed, is State.NeedsPermission -> _state.value = State.None
+        when (val s = _state.value) {
+            is State.Available, is State.Failed -> _state.value = State.None
+            // Going back was asked for by hand: still true on return from Android's permission page.
+            is State.NeedsPermission -> if (s.info != back) _state.value = State.None
             else -> Unit
         }
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
@@ -369,7 +398,9 @@ object AppUpdater {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> _state.value = State.None // usually unseen: the app restarts
-            PackageInstaller.STATUS_FAILURE_ABORTED -> if (info != null) _state.value = State.Available(info) // "Annuler"
+            PackageInstaller.STATUS_FAILURE_ABORTED -> // "Annuler": an update stays on offer, a way back does not
+                if (info != null && info == back) { back = null; _state.value = State.None }
+                else if (info != null) _state.value = State.Available(info)
             else -> if (info != null) _state.value = State.Failed(
                 info,
                 when (status) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -25,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import com.drclaude.BuildConfig
 import com.drclaude.data.AppUpdater
 import com.drclaude.data.AppUpdater.State
+import com.drclaude.data.UpdateInfo
+import com.drclaude.ui.theme.CardWhite
 import com.drclaude.ui.theme.FlatBlue
 import com.drclaude.ui.theme.GlucoseStatus
 import com.drclaude.ui.theme.InkDim
@@ -168,5 +172,32 @@ fun UpdateVersionRow(lang: Lang) {
             else -> null
         }
         if (line != null && !checking) Text(line, color = InkMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
+        WayBack(lang, us)
     }
+}
+
+/** "Back to 5.0", only while the server keeps the previous version for this build. */
+@Composable
+private fun WayBack(lang: Lang, us: UpdateStrings) {
+    val context = LocalContext.current
+    var info by remember { mutableStateOf<UpdateInfo?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { info = AppUpdater.wayBack() }
+    val previous = info ?: return
+    val label = us.backFmt.format(previous.versionName)
+    TextButton(onClick = { asking = true }) {
+        Text("↩ $label", color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("$label ?", color = InkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+        text = { Text(us.backSub, color = InkMuted, fontSize = 14.sp) },
+        confirmButton = {
+            TextButton(onClick = { asking = false; AppUpdater.goBack(context, previous) }) {
+                Text(us.backYes, color = UpdateBlue, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text(stringsFor(lang).cancel, color = InkMuted) } },
+        containerColor = CardWhite,
+    )
 }

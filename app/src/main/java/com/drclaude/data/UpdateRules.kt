@@ -26,6 +26,10 @@ object UpdateRules {
 
     fun manifestUrl(applicationId: String) = "${STORAGE}update/$applicationId.json"
 
+    /** The way back: the previous version, built again with a higher versionCode (Android never installs a
+     *  lower one). Same format and same rules as an update; the banner never offers it, only the Profile does. */
+    fun backUrl(applicationId: String) = "${STORAGE}update/$applicationId.back.json"
+
     /** An announcement is followed only if it is for THIS build, newer than the one running, served
      *  from our storage, and carries the fingerprint the download is checked against. */
     fun accept(i: UpdateInfo, applicationId: String, currentCode: Int): Boolean =

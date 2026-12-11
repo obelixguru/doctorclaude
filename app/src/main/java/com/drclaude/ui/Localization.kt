@@ -1559,6 +1559,9 @@ data class UpdateStrings(
     val upToDate: String,
     val foundAbove: String,
     val checkError: String,
+    val backFmt: String,
+    val backSub: String,
+    val backYes: String,
 )
 
 val UpdateStringsFr = UpdateStrings(
@@ -1580,6 +1583,9 @@ val UpdateStringsFr = UpdateStrings(
     upToDate = "À jour ✓",
     foundAbove = "Nouvelle version trouvée : bouton en haut de l'écran",
     checkError = "Impossible de vérifier (réseau)",
+    backFmt = "Revenir à la %s",
+    backSub = "Rien n'est perdu : tes données restent.",
+    backYes = "Revenir",
 )
 
 val UpdateStringsEs = UpdateStrings(
@@ -1601,6 +1607,9 @@ val UpdateStringsEs = UpdateStrings(
     upToDate = "Al día ✓",
     foundAbove = "Nueva versión encontrada: botón arriba de la pantalla",
     checkError = "No se pudo comprobar (red)",
+    backFmt = "Volver a la %s",
+    backSub = "No se pierde nada: tus datos se quedan.",
+    backYes = "Volver",
 )
 
 fun updateStringsFor(lang: Lang): UpdateStrings = if (lang == Lang.ES) UpdateStringsEs else UpdateStringsFr

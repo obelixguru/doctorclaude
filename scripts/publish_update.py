@@ -95,6 +95,8 @@ def main():
     ap.add_argument("apk")
     ap.add_argument("--fr", default="", help="one line shown in the banner (French)")
     ap.add_argument("--es", default="", help="the same in Spanish")
+    ap.add_argument("--back", action="store_true", help="publish the PREVIOUS version, rebuilt with the next "
+                    "versionCode, as the way back offered at the bottom of the Profile")
     ap.add_argument("--force", action="store_true", help="allow a versionCode not above the published one")
     a = ap.parse_args()
 
@@ -103,9 +105,18 @@ def main():
     size = os.path.getsize(a.apk)
     digest = sha256(a.apk)
     apk_name = f"update/{app_id}-{code}.apk"
-    manifest_name = f"update/{app_id}.json"
+    live_name = f"update/{app_id}.json"
+    back_name = f"update/{app_id}.back.json"
+    manifest_name = back_name if a.back else live_name
 
-    st, body = get(PUBLIC + manifest_name + "?t=publish")
+    # A phone that went back runs the way back's build: what comes next must be above it too. The one
+    # exception is the pair published together, the new version and its way back one build higher.
+    st, body = get(PUBLIC + back_name + "?t=publish")
+    if st == 200 and not a.back and not a.force:
+        back = json.loads(body).get("versionCode", 0)
+        if back >= code and back != code + 1:
+            sys.exit(f"versionCode {code} is not above the way back ({back}): bump it in app/build.gradle.kts")
+    st, body = get(PUBLIC + live_name + "?t=publish")
     if st == 200:
         cur = json.loads(body)
         print(f"published now: {cur.get('versionName')} (versionCode {cur.get('versionCode')})")

@@ -36,6 +36,14 @@ class UpdateRulesTest {
     }
     @Test fun manifest_lives_next_to_the_apks() =
         assertEquals(UpdateRules.STORAGE + "update/com.drclaude.debug.json", UpdateRules.manifestUrl(id))
+    /** 5.0 is kept as build 53 for the phones on 5.1 (52): offered there, gone once on it or past it. */
+    @Test fun the_way_back_is_a_higher_build_of_the_previous_version() {
+        val back = ok.copy(versionCode = 53, versionName = "5.0")
+        assertEquals(UpdateRules.STORAGE + "update/com.drclaude.debug.back.json", UpdateRules.backUrl(id))
+        assertTrue(UpdateRules.accept(back, id, 52))
+        assertFalse(UpdateRules.accept(back, id, 53))
+        assertFalse(UpdateRules.accept(back, id, 54))
+    }
     @Test fun percent_stays_between_0_and_100() {
         assertEquals(0, UpdateRules.percent(0, 100))
         assertEquals(45, UpdateRules.percent(45, 100))

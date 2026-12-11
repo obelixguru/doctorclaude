@@ -246,6 +246,8 @@ private fun WeekCard(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(qs.weekFmt.format(number), color = InkPrimary, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                // Folded, the week still says what waits inside.
+                if (!expanded && canPlay && w.toPlay > 0) QuizCount(w.toPlay, qs)
                 Text(dates, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = InkMuted, modifier = Modifier.size(18.dp))
             }
