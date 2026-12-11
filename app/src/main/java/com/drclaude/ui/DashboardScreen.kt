@@ -67,6 +67,7 @@ import com.drclaude.data.GlucoseReading
 import com.drclaude.data.Trend
 import com.drclaude.data.PredictKind
 import com.drclaude.data.Prediction
+import com.drclaude.data.Silence
 import com.drclaude.ai.AnalysisService
 import com.drclaude.ai.ServiceHealth
 import com.drclaude.NetworkMonitor
@@ -124,6 +125,9 @@ fun DashboardScreen(
     // End of the sensor's 14-day life (LibreLinkUp), null when unknown. Past it, the NO SIGNAL card
     // becomes CAPTEUR EXPIRÉ — same red stop-state, but naming the real cause and the real fix.
     sensorEndMs: Long? = null,
+    // Why no reading arrives, when the phone can tell (this phone offline, the person's phone gone or online):
+    // the NO SIGNAL card then names that cause instead of the sensor. Null: the card keeps its general words.
+    silence: Silence? = null,
     // The 2-week challenge (a child's phone only): a low banner under the alerts, never above them.
     challengeDeal: ChallengeDeal? = null,
     challenge: ChallengeState? = null,
@@ -215,7 +219,7 @@ fun DashboardScreen(
         }
         if (onOpenChat != null && !alert.isUrgent) item { ChatEntry(lang, onOpenChat) }
         item { DeviceStatusRow(lastUpdateMs, signalStale) }
-        item { CurrentReadingCard(current, lastUpdateMs, now, c1, c2, serverAvg, onOpenHistory, sensorExpired, bgS.sensorExpiredTitle, bgS.sensorExpiredSub, bgS) }
+        item { CurrentReadingCard(current, lastUpdateMs, now, c1, c2, serverAvg, onOpenHistory, sensorExpired, bgS.sensorExpiredTitle, bgS.sensorExpiredSub, bgS, silence, patientName) }
         // "DERNIÈRES 24 H" labels the 24 h graph just above it. Label + chart share ONE item (a
         // Column) so the gap between them is a tight 9 dp via the label's bottom padding — not the
         // list's 16 dp item spacing. The % time-in-range bar moved to History › Général to keep the
@@ -745,12 +749,25 @@ private fun readDeviceStatus(context: Context): Triple<Int, Boolean, Boolean> {
 }
 
 @Composable
-private fun CurrentReadingCard(reading: GlucoseReading?, lastUpdateMs: Long, now: Long, c1: Color, c2: Color, serverAvg: Int? = null, onClick: () -> Unit = {}, sensorExpired: Boolean = false, expiredTitle: String = "", expiredSub: String = "", bgS: BgStrings = bgStringsFor(Lang.FR)) {
+private fun CurrentReadingCard(reading: GlucoseReading?, lastUpdateMs: Long, now: Long, c1: Color, c2: Color, serverAvg: Int? = null, onClick: () -> Unit = {}, sensorExpired: Boolean = false, expiredTitle: String = "", expiredSub: String = "", bgS: BgStrings = bgStringsFor(Lang.FR), silence: Silence? = null, patientName: String = "") {
     val s = LocalStrings.current
     val ageMs = if (lastUpdateMs > 0) now - lastUpdateMs else -1L
     val staleMin = if (ageMs >= 0) (ageMs / 60000L).toInt() else -1
     // SAME (5-min) freshness window the alarm uses → the number and the alarms agree to the second.
     val stale = ageMs >= 0 && ageMs > GlucoseAlert.FRESHNESS_WINDOW_MS
+    // What the stopped card says: an EXPIRED sensor first (the fix is a new sensor), then why nothing arrives when the
+    // phone can tell (no internet here, the person's phone gone, or LibreLink quiet on it), else the general words.
+    val name = patientName.trim()
+    val (stopTitle, stopSub) = when {
+        sensorExpired && expiredTitle.isNotBlank() -> expiredTitle to expiredSub.ifBlank { s.noSignalSub }
+        silence is Silence.HereOffline -> bgS.offlineTitle to bgS.silenceHereOffline
+        silence is Silence.PhoneGone && name.isNotEmpty() ->
+            bgS.offlineTitle to bgS.silencePhoneGone.format(name, sinceLabel(silence.sinceMs, now))
+        silence is Silence.PhoneOnline && name.isNotEmpty() -> s.noSignal to bgS.silencePhoneOnline.format(name)
+        silence is Silence.OwnOnline -> s.noSignal to bgS.silenceOwnOnline
+        else -> s.noSignal to s.noSignalSub
+    }
+    val bigTitle = stopTitle == s.noSignal
     Surface(
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
@@ -777,19 +794,17 @@ private fun CurrentReadingCard(reading: GlucoseReading?, lastUpdateMs: Long, now
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = OnColor, modifier = Modifier.size(34.dp))
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    // An EXPIRED sensor is WHY the signal is gone — name the cause and the fix
-                    // (new sensor) instead of the generic NO SIGNAL reconnect guidance.
-                    if (sensorExpired && expiredTitle.isNotBlank()) expiredTitle else s.noSignal,
+                    stopTitle,
                     color = OnColor,
-                    fontSize = if (sensorExpired) 30.sp else 40.sp,
+                    fontSize = if (bigTitle) 40.sp else 30.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.sp,
-                    lineHeight = if (sensorExpired) 36.sp else 44.sp,
+                    lineHeight = if (bigTitle) 44.sp else 36.sp,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    if (sensorExpired && expiredSub.isNotBlank()) expiredSub else s.noSignalSub,
+                    stopSub,
                     color = OnColor.copy(alpha = 0.95f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -856,6 +871,13 @@ private fun CurrentReadingCard(reading: GlucoseReading?, lastUpdateMs: Long, now
             }
         }
     }
+}
+
+/** Hours and minutes the same day; with the day and month before that. */
+private fun sinceLabel(atMs: Long, now: Long): String {
+    val day = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+    val sameDay = day.format(Date(atMs)) == day.format(Date(now))
+    return SimpleDateFormat(if (sameDay) "HH:mm" else "dd/MM HH:mm", Locale.getDefault()).format(Date(atMs))
 }
 
 /** Same-size stand-in shown in the graph's place during signal loss, so the curve doesn't just

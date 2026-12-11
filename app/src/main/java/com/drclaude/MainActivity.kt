@@ -29,6 +29,7 @@ import com.drclaude.data.AlarmPolicy
 import com.drclaude.data.AlertKind
 import com.drclaude.data.CredentialsStore
 import com.drclaude.data.GlucoseAlert
+import com.drclaude.data.Silence
 import com.drclaude.data.GlucoseReading
 import com.drclaude.data.GlucoseRepository
 import com.drclaude.data.HealthConnectManager
@@ -720,6 +721,32 @@ class MainActivity : ComponentActivity() {
         // The map is for a parent's phone. A child's phone has nothing to open, and no parent's place exists anywhere.
         val openPlace: (() -> Unit)? = if (deviceRole == CredentialsStore.ROLE_PARENT) ({ placeOpen = true }) else null
 
+        // ── WHY NO READING ARRIVES ── Only while the readings are late, at most once a minute: does the internet answer
+        // on this phone, and, on a phone that is not the person's own, when did their phone last answer the server (a
+        // look that does not count as a parent looking). The NO SIGNAL card then names the cause; nothing here touches
+        // an alarm.
+        var silence by remember { mutableStateOf<Silence?>(null) }
+        LaunchedEffect(state.patientId, childDevice) {
+            silence = null
+            val pid = state.patientId ?: return@LaunchedEffect
+            var askedAt = 0L
+            this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val last = state.lastUpdateMs
+                    if (last <= 0L || now - last <= GlucoseAlert.FRESHNESS_WINDOW_MS) {
+                        silence = null; askedAt = 0L
+                    } else if (now - askedAt >= 60_000L) {
+                        askedAt = now
+                        val here = NetworkMonitor.workingNow(this@MainActivity)
+                        val seenAge = if (here && !childDevice) app.places.peek(pid).getOrNull() else null
+                        silence = Silence.of(here, childDevice, seenAge, System.currentTimeMillis())
+                    }
+                    delay(15_000L)
+                }
+            }
+        }
+
         // Celebrations closed in this session (a refresh already in flight may still carry one).
         val challengeSeen = remember { mutableStateListOf<String>() }
         LaunchedEffect(state.patientId, challengeEligible, dataVersion, challengeTick, profileExpectsBasal) {
@@ -1080,6 +1107,7 @@ class MainActivity : ComponentActivity() {
                 isLoading = state.isLoading,
                 lastUpdateMs = state.lastUpdateMs,
                 sensorEndMs = state.sensorEndMs,
+                silence = silence,
                 challengeDeal = challengeDeal,
                 challenge = challengeState,
                 challengeLastPct = challengeLastPct,

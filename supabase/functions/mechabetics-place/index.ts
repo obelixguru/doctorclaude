@@ -63,6 +63,14 @@ Deno.serve(async (req: Request) => {
         place: data ? { state: data.state, box: data.box, at: data.box_at ? Date.parse(data.box_at) : null, seen: Date.parse(data.seen_at) } : null,
       });
     }
+
+    if (body.op === "peek") {
+      // Only when the child's phone last answered, for the card that says why no reading arrives: no place, and the
+      // child's phone is not told that someone is looking.
+      const { data, error } = await db.from("mechabetics_place").select("seen_at").eq("subject", subject).maybeSingle();
+      if (error) throw new Error(`not read: ${error.message}`);
+      return json({ ok: true, now: Date.now(), seen: data ? Date.parse(data.seen_at) : null });
+    }
     return json({ ok: false, error: "op" }, 400);
   } catch (e) {
     if ((e as Error)?.message === "forbidden_subject") return json({ ok: false, error: "forbidden_subject" }, 403);

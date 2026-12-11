@@ -32,6 +32,14 @@ const TG_CHAT = Deno.env.get("MECHABETICS_TELEGRAM_CHAT_ID") ?? "";
 // FRESHNESS_WINDOW_MS and the guard's STALE_MIN.
 const STALE_MIN = 15;
 const LOOK_AHEAD_STALE_MIN = 30;
+/** No reading for this long: said ONCE on Telegram (the app only goes NO SIGNAL for whoever looks at it). The
+ *  cron runs every 5 min, so the message lands 20 to 25 min after the last value. */
+const SILENT_MIN = 20;
+/** A child's phone (app 5.4 and later) checks in with mechabetics-place every 2 min: quiet longer than this, it
+ *  is not reaching the internet. */
+const PHONE_GONE_MIN = 10;
+/** A new sensor sends nothing during its first hour: that is not a silence worth a message. */
+const WARMUP_MIN = 70;
 
 function H(extra: Record<string, string> = {}) {
   return {
@@ -61,13 +69,13 @@ const CHART_FETCH_TIMEOUT_MS = 3000;
 // vanished alert must be visible in the edge-function logs and in the caller's return
 // string. ONE retry on a transient 429/5xx with a short backoff; other 4xx (e.g. 401
 // bad token) are not retried because they cannot self-heal.
-async function telegram(text: string): Promise<boolean> {
+async function telegram(text: string, quiet = false): Promise<boolean> {
   if (!TG_TOKEN || !TG_CHAT) {
     console.error("telegram: missing bot token or chat id — alert NOT sent");
     return false;
   }
   const url = `https://api.telegram.org/bot${TG_TOKEN}/sendMessage`;
-  const body = JSON.stringify({ chat_id: TG_CHAT, text, parse_mode: "HTML" });
+  const body = JSON.stringify({ chat_id: TG_CHAT, text, parse_mode: "HTML", ...(quiet ? { disable_notification: true } : {}) });
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const r = await fetch(url, {
@@ -272,6 +280,12 @@ async function processPatient(
   const tsOf = (x: any): string => (x?.FactoryTimestamp ?? x?.Timestamp ?? "");
   const liveM = g?.data?.connection?.glucoseMeasurement;
   const nowMs0 = Date.now();
+  // The sensor's activation (epoch s) and the newest reading LibreLinkUp has, shared by the expiry and silence checks.
+  const sensA = Number(g?.data?.connection?.sensor?.a) || 0;
+  const lastTs = [...(g?.data?.graphData ?? []), ...(liveM ? [liveM] : [])].reduce((mx: number, x: any) => {
+    const t = Date.parse(tsOf(x));
+    return Number.isFinite(t) && t > mx ? t : mx;
+  }, 0);
 
     // ── Sensor EXPIRED? ──────────────────────────────────────────────────
     // connection.sensor.a = the sensor's activation time (epoch s); a Libre sensor lives 14 days.
@@ -281,14 +295,7 @@ async function processPatient(
     // marker, re-arming the alert for the next expiry. Runs BEFORE the "no reading" early-return —
     // a long-dead sensor returns an empty graph, which is exactly when this must still fire.
     try {
-      const sensA = Number(g?.data?.connection?.sensor?.a) || 0;
       const sensorEndMs = sensA > 0 ? sensA * 1000 + 14 * 24 * 3600 * 1000 : 0;
-      const items0: any[] = [...(g?.data?.graphData ?? [])];
-      if (liveM) items0.push(liveM);
-      const lastTs = items0.reduce((mx: number, x: any) => {
-        const t = Date.parse(tsOf(x));
-        return Number.isFinite(t) && t > mx ? t : mx;
-      }, 0);
       const signalDead = !arr.length || !lastTs || nowMs0 - lastTs > 15 * 60000;
       if (sensorEndMs > 0 && nowMs0 > sensorEndMs && signalDead) {
         const { data: st0 } = await db
@@ -323,7 +330,17 @@ async function processPatient(
       console.error(`sensor-expiry check failed — ${(e as Error)?.message ?? e}`);
     }
 
-    if (!arr.length) return "no-reading";
+    // ── Readings STOPPED? ────────────────────────────────────────────────
+    // A phone that loses the internet takes its readings with it: no value means no hypo/hyper alert either, and
+    // the app's NO SIGNAL is only seen by whoever opens it. Past SILENT_MIN, say it once, with the likeliest
+    // reason; then say, quietly, when it is back.
+    let silence: string | null = null;
+    try {
+      silence = await silenceCheck(subject, name, g, lastTs, sensA, nowMs0, arr.length ? arr[arr.length - 1] : null);
+    } catch (e) {
+      console.error(`silence check failed — ${(e as Error)?.message ?? e}`);
+    }
+    if (!arr.length) return silence ? `no-reading+${silence}` : "no-reading";
     const cur = arr[arr.length - 1];
 
     // Build the chart series for the Telegram image so it MATCHES the in-app homepage
@@ -450,9 +467,72 @@ async function processPatient(
         return warned ? "warn" : "warn-SEND-FAILED";
       });
     }
-    return status;
+    return silence ? `${status}+${silence}` : status;
   } catch (e) {
     // One patient's failure must not abort the others — return an error string, keep looping.
     return `err: ${(e as Error)?.message ?? e}`;
   }
+}
+
+/** HH:MM in the family's time zone (Deno runs in UTC). */
+function hhmm(ms: number): string {
+  return new Date(ms + tzOffsetMinFor("Europe/Paris", ms) * 60000).toISOString().slice(11, 16);
+}
+
+/**
+ * Says once that a person's readings have stopped, and why it most likely is, then quietly that they are back.
+ * The reason comes from the child's own phone: our app on it checks in with mechabetics-place every 2 min, so a
+ * phone quiet as well means it has no internet (or is off), and a phone still checking in means LibreLink on it
+ * has stopped sending. Without that row (a parent, an older app), it just says what to look at.
+ * Returns a status for the logs (never a name or a value), or null when there is nothing to say.
+ */
+async function silenceCheck(
+  subject: string,
+  name: string,
+  g: any,
+  lastTs: number,
+  sensA: number,
+  nowMs: number,
+  latest: number | null,
+): Promise<string | null> {
+  // An answer without the person's connection is no answer (Abbott hiccup, throttling), not a silence.
+  if (!g?.data?.connection) return null;
+  const silentMin = lastTs ? (nowMs - lastTs) / 60000 : Number.POSITIVE_INFINITY;
+  const { data: st, error } = await db
+    .from("mechabetics_monitor_state")
+    .select("last_value, silent_notified_at")
+    .eq("subject", subject)
+    .maybeSingle();
+  if (error) throw new Error(`state not read: ${error.message ?? error}`);
+  const told = !!(st as any)?.silent_notified_at;
+
+  if (silentMin <= STALE_MIN) {
+    if (!told) return null;
+    const ok = await telegram(`✅ Les mesures de ${name} reviennent${latest ? ` : ${latest} mg/dL` : ""}.`, true);
+    if (!ok) return "back-SEND-FAILED"; // the marker stays: the next run says it again
+    const { error: e2 } = await db.from("mechabetics_monitor_state").update({ silent_notified_at: null }).eq("subject", subject);
+    if (e2) console.error(`silence marker not cleared — ${e2.message ?? e2}`);
+    return "back";
+  }
+  if (told || silentMin < SILENT_MIN) return null;
+  const sensorEndMs = sensA > 0 ? sensA * 1000 + 14 * 24 * 3600 * 1000 : 0;
+  if (sensorEndMs && nowMs > sensorEndMs) return null; // CAPTEUR EXPIRÉ has its own message
+  if (sensA > 0 && nowMs - sensA * 1000 < WARMUP_MIN * 60000) return null; // a new sensor warming up
+
+  const { data: place } = await db.from("mechabetics_place").select("seen_at").eq("subject", subject).maybeSingle();
+  const seen = (place as any)?.seen_at ? Date.parse((place as any).seen_at) : 0;
+  const why = !seen
+    ? "Regarde son téléphone (Internet, batterie) et LibreLink."
+    : nowMs - seen > PHONE_GONE_MIN * 60000
+    ? `Son téléphone ne répond plus depuis ${hhmm(seen)} (plus d'Internet, ou éteint). Regarde LibreLink sur son téléphone, ou mesure au doigt.`
+    : "Son téléphone a Internet, mais LibreLink n'envoie plus rien. Ouvre LibreLink sur son téléphone et garde-le près de lui.";
+  const ok = await telegram(`📵 <b>Plus de mesures de ${name}${lastTs ? ` depuis ${hhmm(lastTs)}` : ""}</b>\n${why}`);
+  if (!ok) return "silent-SEND-FAILED"; // nothing marked: the next run tries again
+  const at = new Date().toISOString();
+  // last_value is NOT NULL: a new row needs one (see the expiry marker above), an existing one keeps its own.
+  const { error: e3 } = st
+    ? await db.from("mechabetics_monitor_state").update({ silent_notified_at: at }).eq("subject", subject)
+    : await db.from("mechabetics_monitor_state").upsert({ subject, last_value: latest ?? 100, silent_notified_at: at });
+  if (e3) console.error(`silence marker not stored — ${e3.message ?? e3}`);
+  return "silent";
 }

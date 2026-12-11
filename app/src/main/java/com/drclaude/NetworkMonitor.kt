@@ -52,4 +52,17 @@ object NetworkMonitor {
             // Couldn't register → keep the seeded value (it just won't update reactively).
         }
     }
+
+    /**
+     * Whether the internet really answers on this phone right now: a Wi-Fi can be joined while its box has no
+     * internet. Asked only to say why no reading arrives; a failed question counts as online, like above.
+     */
+    fun workingNow(context: Context): Boolean = try {
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Exception) {
+        true
+    }
 }

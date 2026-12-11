@@ -414,7 +414,7 @@ val StringsFr = Strings(
     alertStop = "ARRÊTER L'ALARME",
     signalLost = "Signal perdu — dernière mesure il y a",
     noSignal = "NO SIGNAL",
-    noSignalSub = "Aucun signal du capteur. Reconnecte-le (rapproche le téléphone qui le scanne, re-scanne). S'il ne revient pas, fais un test au doigt — ne te fie pas au dernier chiffre.",
+    noSignalSub = "Plus aucune mesure n'arrive. Vérifie que le téléphone qui lit le capteur a Internet et que LibreLink y est ouvert. En attendant, mesure au doigt — ne te fie pas au dernier chiffre.",
     graphHidden = "Graphe masqué — pas de mesure récente.",
     noSignalShort = "Pas de signal",
     accountsTitle = "COMPTES",
@@ -672,7 +672,7 @@ val StringsEs = Strings(
     alertStop = "DETENER LA ALARMA",
     signalLost = "Señal perdida — última medición hace",
     noSignal = "NO SIGNAL",
-    noSignalSub = "Sin señal del sensor. Reconéctalo (acerca el teléfono que lo escanea, vuelve a escanear). Si no vuelve, hazte una prueba de dedo — no te fíes del último número.",
+    noSignalSub = "No llega ninguna medición. Comprueba que el teléfono que lee el sensor tiene Internet y que LibreLink está abierto en él. Mientras tanto, mide en el dedo — no te fíes del último número.",
     graphHidden = "Gráfico oculto — sin medición reciente.",
     noSignalShort = "Sin señal",
     accountsTitle = "CUENTAS",
@@ -882,6 +882,13 @@ data class BgStrings(
     val tugLandsLow: String,
     // Repas lent : le total tombe juste, l'heure qui vient non. %1$d = glycémie dans 1 h.
     val tugLandsLate: String,
+    // Carte NO SIGNAL quand on sait POURQUOI rien n'arrive. silencePhoneGone : %1$s = prénom, %2$s = heure.
+    // silencePhoneOnline : %s = prénom.
+    val offlineTitle: String,
+    val silenceHereOffline: String,
+    val silencePhoneGone: String,
+    val silencePhoneOnline: String,
+    val silenceOwnOnline: String,
 )
 
 private val BgStringsFr = BgStrings(
@@ -928,6 +935,11 @@ private val BgStringsFr = BgStrings(
     tugLands = "À ce rythme : %1\$d → ~%2\$d mg/dL",
     tugLandsLow = "À ce rythme : %1\$d → sous 70. Garde du sucre à portée.",
     tugLandsLate = "Repas lent : le sucre arrive TROP TARD. Dans 1 h → ~%1\$d mg/dL. Garde du sucre à portée.",
+    offlineTitle = "HORS LIGNE",
+    silenceHereOffline = "Ce téléphone n'a plus Internet : aucune mesure ne peut arriver. Rallume le Wi-Fi ou les données. En attendant, mesure au doigt.",
+    silencePhoneGone = "Le téléphone de %1\$s ne répond plus depuis %2\$s (plus d'Internet, ou éteint) : ses mesures ne peuvent pas arriver. Regarde LibreLink sur son téléphone, ou mesure au doigt.",
+    silencePhoneOnline = "Le téléphone de %s a Internet, mais LibreLink n'envoie plus rien. Ouvre LibreLink sur son téléphone, près du capteur. En attendant, mesure au doigt.",
+    silenceOwnOnline = "LibreLink n'envoie plus tes mesures. Ouvre LibreLink et garde le téléphone près du capteur. En attendant, mesure au doigt.",
 )
 
 private val BgStringsEs = BgStrings(
@@ -974,6 +986,11 @@ private val BgStringsEs = BgStrings(
     tugLands = "A este ritmo: %1\$d → ~%2\$d mg/dL",
     tugLandsLow = "A este ritmo: %1\$d → por debajo de 70. Ten azúcar a mano.",
     tugLandsLate = "Comida lenta: el azúcar llega DEMASIADO TARDE. En 1 h → ~%1\$d mg/dL. Ten azúcar a mano.",
+    offlineTitle = "SIN CONEXIÓN",
+    silenceHereOffline = "Este teléfono no tiene Internet: no puede llegar ninguna medición. Vuelve a activar el Wi-Fi o los datos. Mientras tanto, mide en el dedo.",
+    silencePhoneGone = "El teléfono de %1\$s no responde desde %2\$s (sin Internet, o apagado): sus mediciones no pueden llegar. Mira LibreLink en su teléfono, o mide en el dedo.",
+    silencePhoneOnline = "El teléfono de %s tiene Internet, pero LibreLink ya no envía nada. Abre LibreLink en su teléfono, cerca del sensor. Mientras tanto, mide en el dedo.",
+    silenceOwnOnline = "LibreLink ya no envía tus mediciones. Abre LibreLink y mantén el teléfono cerca del sensor. Mientras tanto, mide en el dedo.",
 )
 
 fun bgStringsFor(lang: Lang): BgStrings = if (lang == Lang.ES) BgStringsEs else BgStringsFr

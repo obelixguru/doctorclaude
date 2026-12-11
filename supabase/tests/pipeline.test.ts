@@ -76,6 +76,12 @@ const llm = {
 /** LibreLinkUp and Telegram, as the monitor sees them. */
 const libre = {
   value: 120, at: 0, telegram: [] as string[], telegramDown: false, cdnHangs: false,
+  /** Whether each Telegram message was sent without a sound. */
+  quiet: [] as boolean[],
+  /** The sensor's activation, epoch seconds (0 = unknown). */
+  sensorA: 0,
+  /** Abbott answers without the person's connection (a hiccup, throttling). */
+  noConnection: false,
   /** A second person followed by the same account, listed first or last. */
   other: null as null | { value: number; first: boolean },
 };
@@ -115,14 +121,17 @@ globalThis.fetch = (async (input: any, init?: any) => {
   }
   if (url.includes("/graph")) {
     const live = { ValueInMgPerDl: url.includes("patient-2") ? libre.other?.value : libre.value, FactoryTimestamp: iso(libre.at) };
-    return new Response(JSON.stringify({ data: { graphData: [], connection: { glucoseMeasurement: live, sensor: { a: 0 } } } }));
+    if (libre.noConnection) return new Response(JSON.stringify({ status: 0, data: { graphData: [] } }));
+    return new Response(JSON.stringify({ data: { graphData: [], connection: { glucoseMeasurement: live, sensor: { a: libre.sensorA } } } }));
   }
   if (libre.cdnHangs && (url.includes("unpkg.com") || url.includes("jsdelivr"))) {
     return await new Promise<Response>((_, no) => init?.signal?.addEventListener("abort", () => no(new Error("timed out"))));
   }
   if (url.includes("api.telegram.org")) {
     if (libre.telegramDown) return new Response("down", { status: 500 });
-    libre.telegram.push(JSON.parse(String(init?.body ?? "{}")).text ?? "");
+    const sent = JSON.parse(String(init?.body ?? "{}"));
+    libre.telegram.push(sent.text ?? "");
+    libre.quiet.push(sent.disable_notification === true);
     return new Response("{}");
   }
   return new Response("nope", { status: 503 }); // weather and everything else: unavailable
@@ -1181,9 +1190,12 @@ function seedMonitor(value: number, drop: number, extra: Record<string, unknown>
   libre.value = value;
   libre.at = Date.now() - 30000;
   libre.telegram = [];
+  libre.quiet = [];
   libre.telegramDown = false;
   libre.cdnHangs = false;
   libre.other = null;
+  libre.sensorA = 0;
+  libre.noConnection = false;
   world.tables.mechabetics_profiles = [{ ...PERSON, subject: PATIENT, ...extra }];
   world.tables.mechabetics_monitor_state = [{ subject: PATIENT, last_value: value }];
   world.tables.mechabetics_models = [{ subject: PATIENT, model: modelSaying(drop), fitted_at: iso(ago(60)) }];
@@ -1311,10 +1323,99 @@ Deno.test({
     assertEquals(libre.telegram.length, 1);
     assertMatch(libre.telegram[0], /plus de relevé depuis 12 min, et ça descendait vite/);
     assertMatch(libre.telegram[0], /au doigt/);
-    // And it is not said again while nothing changes, even past the point where alerts stop.
-    libre.at = ago(20);
+    // And it is not said again while nothing changes, even past the point where alerts stop (15 min), and
+    // before the silence of the readings is a message of its own (20 min).
+    libre.at = ago(18);
     assertMatch(await monitorRun(), /p1=ok(?!-)/);
     assertEquals(libre.telegram.length, 1);
+  },
+});
+
+Deno.test({
+  name: "monitor: readings that stop are said once, the child's phone being quiet too, then quietly back", ...opts, fn: async () => {
+    seedMonitor(120, 0);
+    world.tables.mechabetics_place = [{ subject: PATIENT, state: "on", seen_at: iso(ago(30)) }];
+    // 16 min: the app says NO SIGNAL; Telegram, nothing yet.
+    libre.at = ago(16);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 0);
+    libre.at = ago(21);
+    assertMatch(await monitorRun(), /p1=\S*\+silent(?!-)/);
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /^📵 <b>Plus de mesures de Leo depuis \d\d:\d\d<\/b>\nSon téléphone ne répond plus depuis \d\d:\d\d \(plus d'Internet, ou éteint\)\. Regarde LibreLink sur son téléphone, ou mesure au doigt\.$/);
+    assertEquals(libre.quiet, [false]);
+    assert(world.tables.mechabetics_monitor_state[0].silent_notified_at, "said, and marked");
+    // Said once: nothing more while nothing comes.
+    libre.at = ago(26);
+    await monitorRun();
+    libre.at = ago(31);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 1);
+    // Back: one line without a sound, and the next silence can be said again.
+    libre.at = ago(0.5);
+    assertMatch(await monitorRun(), /p1=\S*\+back(?!-)/);
+    assertEquals(libre.telegram, [libre.telegram[0], "✅ Les mesures de Leo reviennent : 120 mg/dL."]);
+    assertEquals(libre.quiet, [false, true]);
+    assertEquals(world.tables.mechabetics_monitor_state[0].silent_notified_at, null);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 2);
+  },
+});
+
+Deno.test({
+  name: "monitor: readings stopped on a phone still online: it is LibreLink that is not sending", ...opts, fn: async () => {
+    seedMonitor(120, 0);
+    world.tables.mechabetics_place = [{ subject: PATIENT, state: "no_permission", seen_at: iso(ago(2)) }];
+    libre.at = ago(22);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /\nSon téléphone a Internet, mais LibreLink n'envoie plus rien\. Ouvre LibreLink sur son téléphone et garde-le près de lui\.$/);
+  },
+});
+
+Deno.test({
+  name: "monitor: readings stopped for someone whose phone says nothing: what to look at", ...opts, fn: async () => {
+    seedMonitor(120, 0);
+    libre.at = ago(22);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /\nRegarde son téléphone \(Internet, batterie\) et LibreLink\.$/);
+  },
+});
+
+Deno.test({
+  name: "monitor: no silence message for a sensor warming up, an expired one, or an answer without the person", ...opts, fn: async () => {
+    seedMonitor(120, 0);
+    libre.sensorA = Math.floor(ago(40) / 1000);
+    libre.at = ago(25);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 0);
+    // Expired: its own message, and only that one.
+    seedMonitor(120, 0);
+    libre.sensorA = Math.floor(ago(15 * 24 * 60) / 1000);
+    libre.at = ago(25);
+    await monitorRun();
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /EXPIRÉ/);
+    // Abbott answering without the person is no answer: nothing said.
+    seedMonitor(120, 0);
+    libre.noConnection = true;
+    assertMatch(await monitorRun(), /p1=no-reading$/);
+    assertEquals(libre.telegram.length, 0);
+  },
+});
+
+Deno.test({
+  name: "monitor: a silence Telegram refused is said at the next run", ...opts, fn: async () => {
+    seedMonitor(120, 0);
+    libre.at = ago(22);
+    libre.telegramDown = true;
+    assertMatch(await monitorRun(), /\+silent-SEND-FAILED/);
+    assert(!world.tables.mechabetics_monitor_state[0].silent_notified_at, "not marked as said");
+    libre.telegramDown = false;
+    await monitorRun();
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /Plus de mesures de Leo/);
   },
 });
 
@@ -1534,8 +1635,10 @@ Deno.test({
     seedMonitor(110, -60);
     world.tables.mechabetics_readings = world.tables.mechabetics_readings.filter((r: any) => Date.parse(r.ts) < ago(60));
     libre.at = ago(40);
-    assertMatch(await monitorRun(), /p1=ok(?!-)/);
-    assertEquals(libre.telegram.length, 0);
+    assertMatch(await monitorRun(), /p1=ok\+silent(?!-)/);
+    // The one message is that the readings stopped, never a forecast.
+    assertEquals(libre.telegram.length, 1);
+    assertMatch(libre.telegram[0], /^📵 <b>Plus de mesures de Leo/);
     assertEquals((world.tables.mechabetics_forecast_log ?? []).length, 0);
   },
 });

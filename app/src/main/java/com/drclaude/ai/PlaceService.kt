@@ -34,6 +34,21 @@ class PlaceService(private val api: FamilyApi) {
         Result.failure(e)
     }
 
+    /**
+     * How long ago this person's phone last answered the server, measured on the server's clock: no place, and their
+     * phone is not told that someone is looking. Success with null: their phone never answered. A failure: not reached.
+     */
+    suspend fun peek(patientId: String): Result<Long?> = try {
+        val r = api.post(FUNCTION, patientId, JSONObject().put("op", "peek"), 15)
+        val json = r?.json
+        if (r?.ok != true || json == null) Result.failure(IllegalStateException("not read"))
+        else Result.success(if (json.isNull("seen")) null else (json.getLong("now") - json.getLong("seen")).coerceAtLeast(0L))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     private fun read(o: JSONObject, now: Long, patientId: String) = PlaceSeen(
         status = PlaceStatus.entries.firstOrNull { it.wire == o.optString("state") } ?: PlaceStatus.ON,
         place = if (o.isNull("box")) null else PlaceBox.open(o.getString("box"), patientId),
