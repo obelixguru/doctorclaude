@@ -18,13 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -88,8 +84,9 @@ import kotlin.random.Random
 // message at the end. Deliberately light on the home — it is a motivation, not a safety signal, and
 // it must never push the glucose, the alarms or the analysis down the screen more than a line.
 //
-// PICTURES FIRST: figures, bars, steps and badges; no sentence on the page except the rules, behind
-// "?". Two safety badges are always there, whatever the score: eat first when low, and too much
+// PICTURES FIRST: figures, bars, steps and badges; no sentence on the page. What a figure means is one tap
+// away, in a small window (ChallengeExplain.kt). No emoji but the medals of the steps: the icons are all
+// outlines of one family (Lucide.kt). Two safety badges are always there, whatever the score: eat first when low, and too much
 // insulin loses points.
 //
 // What the steps win comes from the challenge settings, on the server: nothing to show without it.
@@ -98,7 +95,7 @@ import kotlin.random.Random
 // The dial and grade use the score colour. The reward steps keep their green, bronze, silver and gold.
 internal val TrackGrey = Color(0xFFEEF2F6)
 // The zigzag colours: hyper time, hypo time (×3), the line of before, the goal line.
-private val ZigHyper = FlatOrange
+internal val ZigHyper = FlatOrange
 internal val ZigHypo = FlatRed
 private val ZigRef = InkMuted
 internal val ZigGoal = AccentGreen
@@ -121,6 +118,7 @@ private fun stepGround(g: ChallengeGrade): Brush = when (g) {
 /** The same colour, a little deeper: for words on a pale ground. */
 internal fun inkOf(c: Color): Color = lerp(c, Color.Black, 0.15f)
 
+/** The only emoji of these pages. */
 private fun medalOf(g: ChallengeGrade?): String = when (g?.podium) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; 4 -> "🏅"; else -> "" }
 
 internal fun localeOf(lang: Lang): Locale = if (lang == Lang.ES) Locale.forLanguageTag("es-ES") else Locale.FRANCE
@@ -137,11 +135,11 @@ internal fun shortRange(startMs: Long, endMs: Long, lang: Lang): String {
 }
 
 /** "37 %" / "4,6 %": one decimal under 10 %, where a single point still matters (the hypos). */
-private fun pctText(v: Double, lang: Lang): String =
-    if (v < 10.0) String.format(localeOf(lang), "%.1f %%", v) else "${v.roundToInt()} %"
+internal fun pctText(v: Double, lang: Lang): String =
+    if (v > 0 && v < 10.0) String.format(localeOf(lang), "%.1f %%", v) else "${v.roundToInt()} %"
 
 /** The change of the zigzags vs before: "−23 %" when they went down, "+5 %" when up. */
-private fun cutText(cut: Double): String {
+internal fun cutText(cut: Double): String {
     val c = (cut * 100).roundToInt()
     return when { c > 0 -> "−$c %"; c < 0 -> "+${-c} %"; else -> "0 %" }
 }
@@ -195,14 +193,26 @@ private fun nextStepText(pct: Int, deal: ChallengeDeal, cs: ChallengeStrings): S
     return if (gap == 1) cs.onePointToRewardFmt.format(reward) else cs.pointsToRewardFmt.format(gap, reward)
 }
 
-/** A small rounded label: the one way this page says something in words. */
+/** A small rounded label: the one way this page says something in words. With [onClick] it carries the
+ *  "i" of what opens an explanation. */
 @Composable
-internal fun Pill(text: String, color: Color, modifier: Modifier = Modifier, solid: Boolean = false, size: Int = 12) {
-    Surface(color = if (solid) color else color.copy(alpha = 0.12f), shape = RoundedCornerShape(50), modifier = modifier) {
+internal fun Pill(
+    text: String, color: Color, modifier: Modifier = Modifier, solid: Boolean = false, size: Int = 12,
+    icon: ImageVector? = null, onClick: (() -> Unit)? = null,
+) {
+    val ink = if (solid) Color.White else inkOf(color)
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(if (solid) color else color.copy(alpha = 0.12f))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 9.dp, vertical = if (onClick != null) 6.dp else 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size((size + 2).dp))
         Text(
-            text, color = if (solid) Color.White else inkOf(color), fontSize = size.sp, fontWeight = FontWeight.Black,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            text, color = ink, fontSize = size.sp, fontWeight = FontWeight.Black,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
+        if (onClick != null) Icon(Lucide.Info, null, tint = ink, modifier = Modifier.size((size + 2).dp))
     }
 }
 
@@ -258,7 +268,7 @@ fun ChallengeBanner(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                    if (grade == null) Icon(Icons.Outlined.EmojiEvents, null, tint = InkMuted, modifier = Modifier.size(21.dp))
+                    if (grade == null) Icon(Lucide.Trophy, null, tint = InkMuted, modifier = Modifier.size(20.dp))
                     else {
                         ScoreArc(pct, tone, 3.dp, Modifier.matchParentSize())
                         Text(grade.label, color = InkPrimary, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Black)
@@ -280,10 +290,10 @@ fun ChallengeBanner(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(if (lock != null) Icons.Outlined.Lock else Icons.Outlined.Style, null, tint = ink, modifier = Modifier.size(15.dp))
+                    Icon(if (lock != null) Lucide.Lock else Lucide.GraduationCap, null, tint = ink, modifier = Modifier.size(15.dp))
                     Text(qs.tabQuiz, color = ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
                     if (lock == null && toPlay > 0) QuizCount(toPlay, qs)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = ink, modifier = Modifier.size(15.dp))
+                    Icon(Lucide.ChevronRight, null, tint = ink, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -302,7 +312,9 @@ internal fun ChallengeLockedDialog(lock: ChallengeLock, onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
             ) {
-                Text("🔒", fontSize = 48.sp)
+                Box(Modifier.size(64.dp).clip(CircleShape).background(TrackGrey), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.Lock, null, tint = InkMuted, modifier = Modifier.size(30.dp))
+                }
                 Text(cs.pausedTitle, color = InkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 Pill(
                     when (lock) {
@@ -312,10 +324,10 @@ internal fun ChallengeLockedDialog(lock: ChallengeLock, onDismiss: () -> Unit) {
                     },
                     FlatRed, solid = true, size = 14,
                 )
-                Pill("✅ " + cs.pausedGoalFmt.format(ChallengeEngine.LOW, ChallengeEngine.HIGH), FlatGreen, size = 14)
+                Pill(cs.pausedGoalFmt.format(ChallengeEngine.LOW, ChallengeEngine.HIGH), FlatGreen, size = 14, icon = Lucide.CircleCheck)
                 when (lock) {
-                    ChallengeLock.LOW -> Pill("🍎 ${cs.pausedLow}", FlatOrange, size = 14)
-                    ChallengeLock.HIGH -> Pill("🛑 ${cs.pausedHigh}", FlatOrange, size = 13)
+                    ChallengeLock.LOW -> Pill(cs.pausedLow, FlatOrange, size = 14, icon = Lucide.Apple)
+                    ChallengeLock.HIGH -> Pill(cs.pausedHigh, FlatOrange, size = 13, icon = Lucide.Stop)
                     ChallengeLock.NO_SIGNAL -> Unit
                 }
                 Button(
@@ -349,7 +361,7 @@ fun ChallengeScreen(
     val cs = challengeStringsFor(lang)
     val now = rememberNow()
     val cur = state?.current
-    val initial = patientName.trim().firstOrNull()?.uppercase() ?: "🙂"
+    val initial = patientName.trim().firstOrNull()?.uppercase() ?: "?"
     val deal = quiz.deal ?: return
     val calendar = remember(deal) { ChallengeCalendar(deal, java.util.TimeZone.getDefault()) }
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
@@ -403,7 +415,7 @@ fun ChallengeScreen(
                     TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { tab = ChallengeTab.QUIZ }
                     ZigzagCard(cur, state.deal, lang, cs)
                     MealsCard(cur.mealChecks, proof, lang, cs)
-                    DaysCard(cur, state.deal, now, cs)
+                    DaysCard(cur, state.deal, now, lang, cs)
                 }
                 PalmaresCard(state, lang, cs)
             }
@@ -454,7 +466,7 @@ private fun HeroCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang:
                     Text(cs.challengeNFmt.format(cur.index + 1), color = InkPrimary, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
                     Text(shortRange(cur.startMs, cur.endMs, lang), color = InkMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                Icon(Icons.Outlined.Schedule, null, tint = InkMuted, modifier = Modifier.size(15.dp))
+                Icon(Lucide.Clock, null, tint = InkMuted, modifier = Modifier.size(14.dp))
                 Text(time, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
             }
             if (cur.started) {
@@ -570,57 +582,48 @@ private fun YouMarker(initial: String, grade: ChallengeGrade?, cs: ChallengeStri
     }
 }
 
-/** The four parts of the score and the quiz on top: a name, its figure, a bar, the points. The rules
- *  are behind "?". */
+/** The four parts of the score and the quiz on top: a name, its figure, a bar, the points. Every part and
+ *  every badge opens on what it means. */
 @Composable
 private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
-    var rules by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<Explain?>(null) }
+    open?.let { ExplainDialog(it) { open = null } }
     val r = cur.rules
-    Section(cs.scoreTitle, trailing = {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(26.dp).clip(CircleShape)
-                .background(if (rules) AccentGreen else TrackGrey).clickable { rules = !rules },
-        ) { Text("?", color = if (rules) Color.White else InkMuted, fontSize = 13.sp, fontWeight = FontWeight.Black) }
-    }) {
+    val qs = quizStringsFor(lang)
+    Section(cs.scoreTitle) {
         val food = cur.foodPerDay?.let { String.format(localeOf(lang), "%.1f", it) }
-        PartRow("🎢", cs.partZigzag, cur.zigzag?.let { cutText(cur.ref.cut(it)) }, cur.zigzagPts, r.zigzag, cs.ruleZigzag.takeIf { rules })
+        PartRow(Lucide.Activity, cs.partZigzag, cur.zigzag?.let { cutText(cur.ref.cut(it)) }, cur.zigzagPts, r.zigzag, { open = explainZigzag(cur, lang, cs) })
         PartRow(
-            "💉", cs.partInsulin, null, cur.insulinPts, r.insulin, (if (r.evening) cs.ruleInsulin else cs.ruleInsulinFirst).takeIf { rules },
-            details = listOfNotNull(
-                (cs.insulinBeforeFmt to (cur.mealsBeforeTotal to cur.mainMealsTotal)).takeIf { cur.mainMealsTotal > 0 },
-                (cs.insulinMorningFmt to (cur.mornings to cur.morningsDue)).takeIf { cur.morningsDue > 0 },
-                (cs.insulinEveningFmt to (cur.evenings to cur.eveningsDue)).takeIf { cur.eveningsDue > 0 },
-            ).map { (f, n) -> f.format(n.first, n.second) to partColor(n.first.toFloat() / n.second) },
+            Lucide.Syringe, cs.partInsulin, null, cur.insulinPts, r.insulin, { open = explainInsulin(cur, cs) },
+            details = insulinDetails(cur, cs).map { (short, e) -> PartDetail("$short ${e.figure}", e.color) { open = e } },
         )
-        PartRow("🍽", cs.partMeals, food?.let { cs.perDayFmt.format(it) }, cur.mealsPts, r.meals, (if (r.evening) cs.ruleMeals else cs.ruleMealsFirst).takeIf { rules })
-        PartRow("⚽", cs.partSport, cs.sportFmt.format(cur.sportDays), cur.sportPts, r.sport, cs.ruleSport.takeIf { rules })
-        val qs = quizStringsFor(lang)
-        PartRow(
-            "🧠", qs.part, qs.bonus, cur.quizPts, QuizRules.MAX_BONUS, qs.rule.takeIf { rules }, last = true, bonus = true,
-        )
+        PartRow(Lucide.Utensils, cs.partMeals, food?.let { cs.perDayFmt.format(it) }, cur.mealsPts, r.meals, { open = explainMeals(cur, lang, cs) })
+        PartRow(Lucide.Dumbbell, cs.partSport, cs.sportFmt.format(cur.sportDays), cur.sportPts, r.sport, { open = explainSport(cur, cs) })
+        PartRow(Lucide.GraduationCap, qs.part, qs.bonus, cur.quizPts, QuizRules.MAX_BONUS, { open = explainQuiz(cur, lang, qs) }, last = true, bonus = true)
     }
 }
 
-/** How full a part is: green, amber, red. */
-private fun partColor(frac: Float): Color =
-    when { frac >= 0.8f -> FlatGreen; frac >= 0.5f -> FlatOrange; else -> FlatRed }
+private class PartDetail(val text: String, val color: Color, val onClick: () -> Unit)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PartRow(
-    emoji: String, title: String, figure: String?, pts: Double?, weight: Double, rule: String?, last: Boolean = false, bonus: Boolean = false,
+    icon: ImageVector, title: String, figure: String?, pts: Double?, weight: Double, onExplain: () -> Unit, last: Boolean = false, bonus: Boolean = false,
     /** What the part is made of, one badge each. */
-    details: List<Pair<String, Color>> = emptyList(),
+    details: List<PartDetail> = emptyList(),
 ) {
     val frac = ((pts ?: 0.0) / weight).toFloat().coerceIn(0f, 1f)
     val color = when { pts == null || (bonus && frac == 0f) -> InkDim; bonus -> QuizColor; else -> partColor(frac) }
     Column(Modifier.fillMaxWidth().padding(bottom = if (last) 0.dp else 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(emoji, fontSize = 18.sp)
-            Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onExplain).heightIn(min = 28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = InkMuted, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(9.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(Lucide.Info, null, tint = InkDim, modifier = Modifier.padding(start = 5.dp).size(14.dp))
                 if (figure != null) {
                     Spacer(Modifier.width(8.dp))
                     Pill(figure, InkMuted, size = 11)
@@ -638,14 +641,13 @@ private fun PartRow(
         }
         if (details.isNotEmpty()) FlowRow(
             Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) { for ((text, c) in details) Pill(text, c, size = 11) }
-        if (rule != null) Text(rule, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
+        ) { for (d in details) Pill(d.text, d.color, onClick = d.onClick) }
     }
 }
 
 // ── The tips, as badges ────────────────────────────────────────────────────────────────────────
 
-private class Tip(val emoji: String, val label: String, val gain: Int, val color: Color = AccentGreen, val onClick: (() -> Unit)? = null)
+private class Tip(val icon: ImageVector, val label: String, val gain: Int, val color: Color = AccentGreen, val onClick: (() -> Unit)? = null)
 
 /** What would bring points, the biggest gain first, six at most. Only what is really missing is listed. */
 private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings, qs: QuizStrings, onQuiz: () -> Unit): List<Tip> = buildList {
@@ -658,9 +660,9 @@ private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings
         val evening = if (cur.eveningsDue > 0) routine * (1 - cur.evenings.toDouble() / cur.eveningsDue) else 0.0
         val sum = before + morning + evening
         val per = if (sum > 0) r.insulin * (1 - avg) / sum else 0.0
-        add(Tip("💉", cs.tipInsulinBefore, (before * per).roundToInt()))
-        add(Tip("🌅", cs.tipMorning, (morning * per).roundToInt()))
-        add(Tip("🌙", cs.tipEvening, (evening * per).roundToInt()))
+        add(Tip(Lucide.Syringe, cs.tipInsulinBefore, (before * per).roundToInt()))
+        add(Tip(Lucide.Sunrise, cs.tipMorning, (morning * per).roundToInt()))
+        add(Tip(Lucide.Moon, cs.tipEvening, (evening * per).roundToInt()))
     }
     cur.zigzagScore?.let { score ->
         // Shared between the hypers and the hypos (×3) by what each one weighs.
@@ -668,12 +670,12 @@ private fun tipsOf(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrings
         val hyper = cur.hyperPct ?: 0.0
         val hypo = ChallengeEngine.HYPO_WEIGHT * (cur.hypoPct ?: 0.0) + ChallengeEngine.SEVERE_EXTRA * (cur.severePct ?: 0.0)
         val hypoShare = if (hyper + hypo > 0) hypo / (hyper + hypo) else 0.0
-        add(Tip("📈", cs.tipHyper, (total * (1 - hypoShare)).roundToInt()))
-        add(Tip("🍬", cs.tipHypo, (total * hypoShare).roundToInt()))
+        add(Tip(Lucide.TrendingUp, cs.tipHyper, (total * (1 - hypoShare)).roundToInt()))
+        add(Tip(Lucide.Candy, cs.tipHypo, (total * hypoShare).roundToInt()))
     }
-    if (quizToWin > 0) add(Tip("🧠", qs.tip, max(1, quizToWin.roundToInt()), QuizColor, onQuiz))
-    cur.mealsAvg?.let { add(Tip("🍽", cs.tipMeals, (r.meals * (1 - it)).roundToInt())) }
-    add(Tip("⚽", cs.tipSportFmt.format(max(1, ChallengeEngine.SPORT_TARGET - cur.sportDays)), (r.sport * (1 - cur.sportScore)).roundToInt()))
+    if (quizToWin > 0) add(Tip(Lucide.GraduationCap, qs.tip, max(1, quizToWin.roundToInt()), QuizColor, onQuiz))
+    cur.mealsAvg?.let { add(Tip(Lucide.Utensils, cs.tipMeals, (r.meals * (1 - it)).roundToInt())) }
+    add(Tip(Lucide.Dumbbell, cs.tipSportFmt.format(max(1, ChallengeEngine.SPORT_TARGET - cur.sportDays)), (r.sport * (1 - cur.sportScore)).roundToInt()))
 }.filter { it.gain >= 1 }.sortedByDescending { it.gain }.take(6)
 
 @Composable
@@ -681,14 +683,14 @@ private fun TipsCard(cur: ChallengeResult, quizToWin: Double, cs: ChallengeStrin
     val tips = tipsOf(cur, quizToWin, cs, qs, onQuiz)
     Section(cs.tipsTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (tips.isEmpty()) Pill("🌟 ${cs.tipAllGood}", AccentGreen, size = 13)
+            if (tips.isEmpty()) Pill(cs.tipAllGood, AccentGreen, size = 13, icon = Lucide.Star)
             for (pair in tips.chunked(2)) BadgeRow {
-                for (t in pair) TipBadge(t.emoji, t.label, cs.tipGainFmt.format(t.gain), t.color, t.onClick)
+                for (t in pair) TipBadge(t.icon, t.label, cs.tipGainFmt.format(t.gain).let { if (t.gain == 1) it.removeSuffix("s") else it }, t.color, t.onClick)
             }
             // Always there, whatever the score: the points must never push towards a dose.
             BadgeRow {
-                TipBadge("🍎", cs.safeEatFirst, null, ZigHyper)
-                TipBadge("🛑", cs.safeTooMuch, null, ZigHypo)
+                TipBadge(Lucide.Apple, cs.safeEatFirst, null, ZigHyper)
+                TipBadge(Lucide.Stop, cs.safeTooMuch, null, ZigHypo)
             }
         }
     }
@@ -700,19 +702,22 @@ private fun BadgeRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun RowScope.TipBadge(emoji: String, label: String, gain: String?, color: Color, onClick: (() -> Unit)? = null) {
+private fun RowScope.TipBadge(icon: ImageVector, label: String, gain: String?, color: Color, onClick: (() -> Unit)? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.08f))
             .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(8.dp),
     ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(CardWhite), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 17.sp) }
+        Box(Modifier.size(34.dp).clip(CircleShape).background(CardWhite), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+        }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(label, color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
             if (gain != null) Text(gain, color = inkOf(color), fontSize = 13.sp, fontWeight = FontWeight.Black)
         }
+        if (onClick != null) Icon(Lucide.ChevronRight, null, tint = inkOf(color), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -839,8 +844,8 @@ private fun MealsCard(meals: List<ChallengeMeal>, proof: Pair<Int, Int>?, lang: 
         if (proof != null) {
             // Their own meals: the average rise with the insulin before, and after / forgotten.
             BadgeRow {
-                ProofBadge("💉 ${cs.timingBefore}", proof.first, ZigGoal)
-                ProofBadge("💉 ${cs.timingLate}", proof.second, ZigHypo)
+                ProofBadge(cs.timingBefore, proof.first, ZigGoal)
+                ProofBadge(cs.timingLate, proof.second, ZigHypo)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -855,21 +860,30 @@ private fun RowScope.ProofBadge(label: String, rise: Int, color: Color) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.08f)).padding(vertical = 8.dp),
     ) {
-        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text("↗ +$rise", color = color, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        IconText(Lucide.Syringe, label, color, 12)
+        IconText(Lucide.TrendingUp, "+$rise", color, 20)
+    }
+}
+
+@Composable
+private fun IconText(icon: ImageVector, text: String, color: Color, size: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size((size + 2).dp))
+        Text(text, color = color, fontSize = size.sp, fontWeight = FontWeight.Black)
     }
 }
 
 @Composable
 private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeStrings) {
     val (label, color) = when (m.timing) {
-        DoseTiming.BEFORE -> "💉 ${cs.timingBefore}" to ZigGoal
-        DoseTiming.ATE_FIRST -> "🍎 ${cs.timingAteFirst}" to ZigGoal
-        DoseTiming.DURING -> "💉 ${cs.timingDuring}" to FlatOrange
-        DoseTiming.LATE -> "💉 ${cs.timingLate}" to ZigHypo
-        DoseTiming.NONE -> "💉 ${cs.timingNone}" to ZigHypo
-        DoseTiming.PENDING -> "⏳" to InkMuted
+        DoseTiming.BEFORE -> cs.timingBefore to ZigGoal
+        DoseTiming.ATE_FIRST -> cs.timingAteFirst to ZigGoal
+        DoseTiming.DURING -> cs.timingDuring to FlatOrange
+        DoseTiming.LATE -> cs.timingLate to ZigHypo
+        DoseTiming.NONE -> cs.timingNone to ZigHypo
+        DoseTiming.PENDING -> cs.timingPending to InkMuted
     }
+    val icon = when (m.timing) { DoseTiming.ATE_FIRST -> Lucide.Apple; DoseTiming.PENDING -> Lucide.Hourglass; else -> Lucide.Syringe }
     val peak = m.peakMgDl
     val peakColor = when {
         peak == null -> InkDim
@@ -879,8 +893,8 @@ private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeString
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Text(fmt.format(Date(m.ts)), color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.width(104.dp))
-        Box(Modifier.weight(1f)) { Pill(label, color, size = 11) }
-        Text("${m.startMgDl ?: "–"} ↗ ", color = InkMuted, fontSize = 12.sp)
+        Box(Modifier.weight(1f)) { Pill(label, color, size = 11, icon = icon) }
+        Text("${m.startMgDl ?: "–"} → ", color = InkMuted, fontSize = 12.sp)
         Text(peak?.toString() ?: "–", color = peakColor, fontSize = 14.sp, fontWeight = FontWeight.Black)
     }
 }
@@ -888,16 +902,18 @@ private fun MealRow(m: ChallengeMeal, fmt: SimpleDateFormat, cs: ChallengeString
 // ── The 14 days ────────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DaysCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, cs: ChallengeStrings) {
+private fun DaysCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, lang: Lang, cs: ChallengeStrings) {
+    var open by remember { mutableStateOf<ChallengeDay?>(null) }
+    open?.let { d -> ExplainDialog(explainDay(d, cur, lang, cs)) { open = null } }
     val calendar = ChallengeCalendar(deal, java.util.TimeZone.getDefault())
     val todayIdx = ChallengeEngine.dayIdxOf(now, calendar)
-    Section(cs.daysTitle) {
+    Section(cs.daysTitle, trailing = { Text(cs.touchDay, color = InkMuted, fontSize = 11.sp) }) {
         for (week in 0 until 2) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (i in 0 until 7) {
                     val slot = week * 7 + i
                     val dayIdx = cur.index * ChallengeEngine.LENGTH_DAYS + slot
-                    DayTile(cur.days.getOrNull(slot), cur.ref, ChallengeEngine.dayStartMs(dayIdx, calendar), dayIdx > todayIdx, dayIdx == todayIdx, cs)
+                    DayTile(cur.days.getOrNull(slot), cur.ref, ChallengeEngine.dayStartMs(dayIdx, calendar), dayIdx > todayIdx, dayIdx == todayIdx, cs) { open = it }
                 }
             }
             if (week == 0) Spacer(Modifier.height(6.dp))
@@ -906,7 +922,7 @@ private fun DaysCard(cur: ChallengeResult, deal: ChallengeDeal, now: Long, cs: C
 }
 
 @Composable
-private fun RowScope.DayTile(d: ChallengeDay?, ref: ChallengeRef, startMs: Long, future: Boolean, today: Boolean, cs: ChallengeStrings) {
+private fun RowScope.DayTile(d: ChallengeDay?, ref: ChallengeRef, startMs: Long, future: Boolean, today: Boolean, cs: ChallengeStrings, onOpen: (ChallengeDay) -> Unit) {
     val cal = Calendar.getInstance().apply { timeInMillis = startMs }
     val wd = cs.weekdays.getOrNull((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7)?.toString() ?: ""
     val score = d?.dayScore(ref)
@@ -919,21 +935,26 @@ private fun RowScope.DayTile(d: ChallengeDay?, ref: ChallengeRef, startMs: Long,
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(9.dp)).background(bg)
             .then(if (today) Modifier.border(2.dp, AccentGreen, RoundedCornerShape(9.dp)) else Modifier.border(1.dp, BorderLight, RoundedCornerShape(9.dp)))
+            .then(if (d != null && !future) Modifier.clickable(role = Role.Button) { onOpen(d) } else Modifier)
             .padding(vertical = 4.dp),
     ) {
         Text(wd, color = InkDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Text(cal.get(Calendar.DAY_OF_MONTH).toString(), color = if (future) InkDim else InkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Black)
         if (d != null && !future) {
-            Text("🍽${d.foodMoments}", fontSize = 9.sp, color = InkPrimary)
+            DayFact(Lucide.Utensils, "${d.foodMoments}")
             val evaluated = d.evaluatedMeals
-            val ins = when {
-                evaluated > 0 -> "💉${d.mealsBefore}/$evaluated"
-                d.rapidDoses > 0 || d.morning == true -> "💉✓"
-                else -> ""
-            }
-            if (ins.isNotEmpty()) Text(ins, fontSize = 9.sp, color = InkPrimary)
-            if (d.sport) Text("⚽", fontSize = 9.sp)
+            if (evaluated > 0) DayFact(Lucide.Syringe, "${d.mealsBefore}/$evaluated")
+            else if (d.rapidDoses > 0 || d.morning == true) DayFact(Lucide.Syringe, null)
+            if (d.sport) DayFact(Lucide.Dumbbell, null)
         }
+    }
+}
+
+@Composable
+private fun DayFact(icon: ImageVector, figure: String?) {
+    Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(icon, null, tint = InkMuted, modifier = Modifier.size(10.dp))
+        if (figure != null) Text(figure, fontSize = 9.sp, lineHeight = 11.sp, color = InkPrimary, maxLines = 1)
     }
 }
 
@@ -941,15 +962,15 @@ private fun RowScope.DayTile(d: ChallengeDay?, ref: ChallengeRef, startMs: Long,
 
 @Composable
 private fun PalmaresCard(state: ChallengeState, lang: Lang, cs: ChallengeStrings) {
-    Section(cs.palmaresTitle, trailing = { Pill("💶 ${state.totalWonEur} €", if (state.totalWonEur > 0) ZigGoal else InkMuted, size = 14) }) {
+    Section(cs.palmaresTitle, trailing = { Pill("${state.totalWonEur} €", if (state.totalWonEur > 0) ZigGoal else InkMuted, size = 14) }) {
         val cur = state.current
         PalmaresRow(
-            cs.challengeNFmt.format(cur.index + 1), dates(cur, lang) + zigzagSuffix(cur),
+            cs.challengeNFmt.format(cur.index + 1), dates(cur, lang) + zigzagSuffix(cur, cs),
             if (cur.started) cur.grade else null, if (cur.started) cur.pct else null, if (cur.started) cs.inProgress else "", null,
         )
         for (r in state.finished) {
             PalmaresRow(
-                cs.challengeNFmt.format(r.index + 1), dates(r, lang) + zigzagSuffix(r) + (if (r.partial) " " + cs.partial else ""),
+                cs.challengeNFmt.format(r.index + 1), dates(r, lang) + zigzagSuffix(r, cs) + (if (r.partial) " " + cs.partial else ""),
                 r.grade, r.pct, if (r.pct == null) "—" else "${r.rewardEur} €", r.won,
             )
         }
@@ -959,8 +980,8 @@ private fun PalmaresCard(state: ChallengeState, lang: Lang, cs: ChallengeStrings
     }
 }
 
-private fun zigzagSuffix(r: ChallengeResult): String =
-    if (!r.started) "" else r.zigzag?.let { " · 🎢 ${cutText(r.ref.cut(it))}" } ?: ""
+private fun zigzagSuffix(r: ChallengeResult, cs: ChallengeStrings): String =
+    if (!r.started) "" else r.zigzag?.let { " · ${cs.partZigzag.lowercase()} ${cutText(r.ref.cut(it))}" } ?: ""
 
 private fun dates(r: ChallengeResult, lang: Lang): String =
     "${shortDate(r.startMs, lang)} → ${shortDate(r.endMs - 12 * 3_600_000L, lang)}"
@@ -1005,7 +1026,9 @@ fun ChallengeCelebrationDialog(c: ChallengeCelebration, onDismiss: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 26.dp),
                 ) {
-                    Text(if (c.won) "🏆" else "⏱️", fontSize = 60.sp)
+                    Box(Modifier.size(84.dp).clip(CircleShape).background(TrackGrey), contentAlignment = Alignment.Center) {
+                        Icon(if (c.won) Lucide.Trophy else Lucide.Clock, null, tint = InkMuted, modifier = Modifier.size(42.dp))
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (c.won) cs.wonTitle else cs.lostTitle,
@@ -1020,11 +1043,11 @@ fun ChallengeCelebrationDialog(c: ChallengeCelebration, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     r.zigzag?.let { z ->
                         val cut = r.ref.cut(z)
-                        Pill("🎢 ${cs.partZigzag} ${cutText(cut)}", if (cut > 0) ZigGoal else InkMuted, size = 13)
+                        Pill("${cs.partZigzag} ${cutText(cut)}", if (cut > 0) ZigGoal else InkMuted, size = 13, icon = Lucide.Activity)
                         Spacer(Modifier.height(6.dp))
                     }
                     if (c.totalWonEur > c.rewardEur) {
-                        Pill("💶 " + cs.totalFmt.format(c.totalWonEur), ZigGoal, size = 13)
+                        Pill(cs.totalFmt.format(c.totalWonEur), ZigGoal, size = 13)
                         Spacer(Modifier.height(6.dp))
                     }
                     Text(

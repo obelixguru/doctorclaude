@@ -12,16 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Style
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -96,7 +87,7 @@ internal fun ChallengeTabs(tab: ChallengeTab, toPlay: Int, cs: QuizStrings, onTa
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (selected) CardWhite else Color.Transparent)
                     .selectable(selected, role = Role.Tab) { onTab(item) }.heightIn(min = 45.dp),
             ) {
-                Icon(if (quiz) Icons.Outlined.Style else Icons.Outlined.EmojiEvents, null, tint = ink, modifier = Modifier.size(18.dp))
+                Icon(if (quiz) Lucide.GraduationCap else Lucide.Trophy, null, tint = ink, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (quiz) cs.tabQuiz else cs.tabChallenge, color = if (selected) InkPrimary else InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 if (quiz && toPlay > 0) {
@@ -203,7 +194,7 @@ private fun BonusCard(pts: Double, left: String, nextDay: String?, lang: Lang, q
                 Modifier.fillMaxWidth().background(LightBg).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(if (nextDay == null) Icons.Outlined.Schedule else Icons.Outlined.Style, null, tint = InkMuted, modifier = Modifier.size(15.dp))
+                Icon(if (nextDay == null) Lucide.Clock else Lucide.GraduationCap, null, tint = InkMuted, modifier = Modifier.size(15.dp))
                 Text(
                     buildAnnotatedString {
                         append(if (nextDay == null) qs.nextIn else qs.bonusTitle)
@@ -228,7 +219,7 @@ private fun BonusCardsArt() {
             .background(QuizWash, shape).border(1.5.dp, lerp(CardWhite, QuizColor, 0.62f), shape))
         Box(Modifier.offset(x = 7.dp, y = 2.dp).rotate(10f).size(39.dp, 49.dp)
             .background(QuizColor, shape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.AutoAwesome, null, tint = CardWhite, modifier = Modifier.size(23.dp))
+            Icon(Lucide.Sparkles, null, tint = CardWhite, modifier = Modifier.size(23.dp))
         }
     }
 }
@@ -249,7 +240,7 @@ private fun WeekCard(
                 // Folded, the week still says what waits inside.
                 if (!expanded && canPlay && w.toPlay > 0) QuizCount(w.toPlay, qs)
                 Text(dates, color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+                Icon(if (expanded) Lucide.ChevronUp else Lucide.ChevronDown, null, tint = InkMuted, modifier = Modifier.size(18.dp))
             }
             if (expanded) {
                 HorizontalDivider(color = BorderLight)
@@ -265,23 +256,35 @@ private fun WeekCard(
     }
 }
 
+/** One outline per subject, all of the same family. The orange stands for Valencia. */
+private fun subjectIcon(cat: String): ImageVector = when (cat) {
+    "math" -> Lucide.Calculator
+    "science" -> Lucide.Microscope
+    "world" -> Lucide.Landmark
+    "spanish" -> Lucide.BookOpen
+    "english" -> Lucide.Languages
+    "valencian" -> Lucide.Citrus
+    "catalan" -> Lucide.Flower
+    "galician" -> Lucide.Shell
+    "basque" -> Lucide.Mountain
+    else -> Lucide.GraduationCap
+}
+
 @Composable
 private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrings, onOpen: () -> Unit) {
     val retry = canPlay && w.chances > 0 && w.left == 0
     val hasAnswers = w.answered > 0
     val readOnly = !canPlay || w.done
-    val words = qs.cats[cat]?.split(' ', limit = 2).orEmpty()
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (readOnly) qs.review else qs.play, onClick = onOpen)
             .heightIn(min = 49.dp).padding(horizontal = 15.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(33.dp).background(LightBg, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-            if (words.size == 2) Text(words.first(), fontSize = 17.sp, modifier = Modifier.clearAndSetSemantics {})
-            else Icon(Icons.Outlined.Style, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+            Icon(subjectIcon(cat), null, tint = InkMuted, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(words.lastOrNull() ?: cat, color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(qs.cats[cat] ?: cat, color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
             if (hasAnswers) {
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.width(76.dp).height(3.dp).clip(CircleShape).background(TrackGrey)) {
@@ -292,7 +295,7 @@ private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrin
             }
         }
         if (canPlay && w.chances > 0) {
-            Icon(Icons.Filled.Refresh, qs.again, tint = inkOf(ChanceColor), modifier = Modifier.size(14.dp))
+            Icon(Lucide.Again, qs.again, tint = inkOf(ChanceColor), modifier = Modifier.size(14.dp))
             Text("${w.chances}", color = inkOf(ChanceColor), fontSize = 12.sp)
         }
         val count = w.questions.size
@@ -304,7 +307,7 @@ private fun SubjectRow(cat: String, w: QuizWeek, canPlay: Boolean, qs: QuizStrin
             modifier = if (hasAnswers) Modifier.clearAndSetSemantics { contentDescription = score } else Modifier,
         )
         Icon(
-            if (w.done) Icons.Filled.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            if (w.done) Lucide.Check else Lucide.ChevronRight, null,
             tint = when { retry -> inkOf(ChanceColor); w.done -> AccentGreen; else -> InkMuted }, modifier = Modifier.size(17.dp),
         )
     }
@@ -328,11 +331,14 @@ private fun QuestionTrack(w: QuizWeek, currentId: String? = null) {
 }
 
 @Composable
-private fun BigButton(text: String, color: Color, onClick: () -> Unit) {
+private fun BigButton(text: String, color: Color, icon: ImageVector? = null, onClick: () -> Unit) {
     Button(
         onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = color), shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(50.dp),
-    ) { Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black) }
+    ) {
+        if (icon != null) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
+    }
 }
 
 // ── Playing ────────────────────────────────────────────────────────────────────────────────────
@@ -365,13 +371,14 @@ private fun QuizPlayer(
             Column {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(subjectIcon(q.cat), null, tint = InkMuted, modifier = Modifier.size(18.dp))
                         Text(qs.cats[q.cat] ?: q.cat, color = InkPrimary, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(qs.positionFmt.format(week.questions.indexOf(first) + 1, week.questions.size), color = InkMuted, fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(9.dp))
                     QuestionTrack(week, first.id)
                     Spacer(Modifier.height(17.dp))
-                    if (second) { Pill(qs.again, ChanceColor); Spacer(Modifier.height(7.dp)) }
+                    if (second) { Pill(qs.again, ChanceColor, icon = Lucide.Again); Spacer(Modifier.height(7.dp)) }
                     val text = q.q.of(es)
                     val size = if (text.length > 100) 18 else 21
                     Text(text, color = InkPrimary, fontSize = size.sp, lineHeight = (size * 1.32f).sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold)
@@ -388,15 +395,16 @@ private fun QuizPlayer(
             // Before answering: a hint, or the lesson again on a second chance.
             picked == null -> {
                 val help = if (second) first.lesson ?: first.why else first.tip
-                val label = if (second) "📘 ${qs.lesson}" else "💡 ${qs.hint}"
-                if (help != null && help.of(es).isNotBlank()) key(q.id) { Foldable(label, help.of(es)) }
+                if (help != null && help.of(es).isNotBlank()) key(q.id) {
+                    if (second) Foldable(Lucide.Lesson, qs.lesson, help.of(es)) else Foldable(Lucide.Lightbulb, qs.hint, help.of(es))
+                }
             }
             week.hasChance(first) -> {
                 Lesson(first, es, qs)
-                BigButton("🔁 ${qs.again}", ChanceColor) { shown = first.id; second = true }
+                BigButton(qs.again, ChanceColor, Lucide.Again) { shown = first.id; second = true }
             }
             else -> {
-                if (second && picked == q.ok) Pill("🎉 ${qs.caughtUp}", ZigGoal, solid = true)
+                if (second && picked == q.ok) Pill(qs.caughtUp, ZigGoal, solid = true, icon = Lucide.CircleCheck)
                 if (!second && picked != q.ok) Lesson(first, es, qs) else Why(q, picked == q.ok, lang)
                 BigButton(qs.nextBtn, QuizColor) { shown = null; second = false }
             }
@@ -416,10 +424,8 @@ private fun Choice(text: String, i: Int, picked: Int?, ok: Int, onClick: () -> U
             .clickable(enabled = picked == null, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (strong) color else TrackGrey), contentAlignment = Alignment.Center) {
-            Text(
-                when { !strong -> "ABCD".getOrNull(i)?.toString() ?: "•"; i == ok -> "✓"; else -> "✕" },
-                color = if (strong) Color.White else InkMuted, fontSize = 13.sp, fontWeight = FontWeight.Black,
-            )
+            if (strong) Icon(if (i == ok) Lucide.Check else Lucide.Close, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            else Text("ABCD".getOrNull(i)?.toString() ?: "•", color = InkMuted, fontSize = 13.sp, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.width(12.dp))
         Text(text, color = if (strong) inkOf(color) else color, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
@@ -428,13 +434,14 @@ private fun Choice(text: String, i: Int, picked: Int?, ok: Int, onClick: () -> U
 
 /** One line that opens on its text. */
 @Composable
-private fun Foldable(label: String, text: String) {
+private fun Foldable(icon: ImageVector, label: String, text: String) {
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(color = CardWhite, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, null, tint = QuizInk, modifier = Modifier.size(18.dp))
                 Text(label, color = QuizInk, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = InkMuted, modifier = Modifier.size(18.dp))
+                Icon(if (open) Lucide.ChevronUp else Lucide.ChevronDown, null, tint = InkMuted, modifier = Modifier.size(18.dp))
             }
             if (open) Text(text, color = InkPrimary, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
         }
@@ -449,7 +456,10 @@ private fun Lesson(q: QuizQuestion, es: Boolean, qs: QuizStrings) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(QuizColor.copy(alpha = 0.08f)).padding(14.dp),
     ) {
-        Text("📘 ${qs.lesson}", color = QuizColor, fontSize = 14.sp, fontWeight = FontWeight.Black)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(Lucide.Lesson, null, tint = QuizInk, modifier = Modifier.size(18.dp))
+            Text(qs.lesson, color = QuizInk, fontSize = 14.sp, fontWeight = FontWeight.Black)
+        }
         Spacer(Modifier.height(6.dp))
         Text(text, color = InkPrimary, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
     }
@@ -464,7 +474,7 @@ private fun Why(q: QuizQuestion, right: Boolean, lang: Lang) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.08f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (right) "🎉" else "💡", fontSize = 18.sp)
+        Icon(if (right) Lucide.CircleCheck else Lucide.Lightbulb, null, tint = inkOf(c), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Text(why, color = InkPrimary, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
     }
@@ -475,24 +485,35 @@ private fun QuizEnd(week: QuizWeek, qs: QuizStrings, onEnd: () -> Unit) {
     val share = week.right.toFloat() / week.questions.size
     Surface(color = CardWhite, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(when { share >= 1f -> "🏆"; share >= 0.7f -> "🌟"; else -> "💪" }, fontSize = 56.sp)
-            Spacer(Modifier.height(6.dp))
+            Box(Modifier.size(76.dp).clip(CircleShape).background(QuizWash), contentAlignment = Alignment.Center) {
+                val icon = when { share >= 1f -> Lucide.Trophy; share >= 0.7f -> Lucide.Star; else -> Lucide.ThumbsUp }
+                Icon(icon, null, tint = QuizInk, modifier = Modifier.size(36.dp))
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
                 when { share >= 1f -> qs.perfect; share >= 0.7f -> qs.great; else -> qs.keepGoing },
                 color = InkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
             Text("${week.right}/${week.questions.size}", color = QuizColor, fontSize = 44.sp, fontWeight = FontWeight.Black)
-            week.questions.firstOrNull()?.let { Pill(qs.cats[it.cat] ?: "🧠", QuizColor) }
+            week.questions.firstOrNull()?.let { Pill(qs.cats[it.cat] ?: it.cat, QuizColor, icon = subjectIcon(it.cat)) }
             Spacer(Modifier.height(18.dp))
             QuestionTrack(week)
             Spacer(Modifier.height(18.dp))
-            BigButton(qs.endBtn, QuizColor, onEnd)
+            BigButton(qs.endBtn, QuizColor, onClick = onEnd)
         }
     }
 }
 
 // ── Reading again ──────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun AnswerLine(icon: ImageVector, text: String, color: Color) {
+    Row(Modifier.padding(vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+        Text(text, color = color, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
 
 @Composable
 private fun QuizReview(week: QuizWeek, lang: Lang, qs: QuizStrings, onEnd: () -> Unit) {
@@ -508,17 +529,17 @@ private fun QuizReview(week: QuizWeek, lang: Lang, qs: QuizStrings, onEnd: () ->
                     Text(q.q.of(es), color = InkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(6.dp))
                     if (picked != null && picked != q.ok) q.choices.getOrNull(picked)?.let {
-                        Text("✕  ${it.of(es)}", color = ZigHypo, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        AnswerLine(Lucide.Close, it.of(es), ZigHypo)
                     }
-                    Text("✓  ${q.choices[q.ok].of(es)}", color = if (picked != null) ZigGoal else InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    AnswerLine(Lucide.Check, q.choices[q.ok].of(es), if (picked != null) ZigGoal else InkMuted)
                     if (q.why.of(es).isNotBlank()) Text(q.why.of(es), color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
-                    if (picked != null && picked != q.ok) q.lesson?.let { Spacer(Modifier.height(8.dp)); Foldable("📘 ${qs.lesson}", it.of(es)) }
-                    if (week.hasChance(q)) { Spacer(Modifier.height(8.dp)); Pill("🔁 ${qs.again}", ChanceColor, size = 11) }
-                    else if (week.isCaughtUp(q)) { Spacer(Modifier.height(8.dp)); Pill("🎉 ${qs.caughtUp}", ZigGoal, size = 11) }
+                    if (picked != null && picked != q.ok) q.lesson?.let { Spacer(Modifier.height(8.dp)); Foldable(Lucide.Lesson, qs.lesson, it.of(es)) }
+                    if (week.hasChance(q)) { Spacer(Modifier.height(8.dp)); Pill(qs.again, ChanceColor, size = 11, icon = Lucide.Again) }
+                    else if (week.isCaughtUp(q)) { Spacer(Modifier.height(8.dp)); Pill(qs.caughtUp, ZigGoal, size = 11, icon = Lucide.CircleCheck) }
                 }
             }
         }
-        BigButton(qs.endBtn, QuizColor, onEnd)
+        BigButton(qs.endBtn, QuizColor, onClick = onEnd)
         Spacer(Modifier.height(24.dp))
     }
 }

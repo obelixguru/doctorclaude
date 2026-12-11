@@ -23,8 +23,8 @@ android {
         targetSdk = 36
         // Bumped per build so the phone can say which one it is running (shown at the bottom
         // of the Profil tab).
-        versionCode = 52
-        versionName = "5.1"
+        versionCode = 54
+        versionName = "5.2"
 
         buildConfigField("String", "SERVER_URL", "\"${server("url", "SERVER_URL", "https://example.supabase.co")}\"")
         buildConfigField("String", "SERVER_ANON_KEY", "\"${server("anonKey", "SERVER_ANON_KEY", "")}\"")
