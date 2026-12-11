@@ -218,7 +218,7 @@ internal fun Pill(
 @Composable
 fun ChallengeBanner(
     deal: ChallengeDeal, state: ChallengeState?, lastPct: Int?, loading: Boolean,
-    /** The glucose is not green: the quiz does not open, nor the page on the child's phone. A tap says why. */
+    /** The glucose is not green: neither the page nor the quiz opens. A tap says why. */
     lock: ChallengeLock? = null,
     quiz: QuizBook = QuizBook(),
     /** The child's own phone. */
@@ -226,7 +226,6 @@ fun ChallengeBanner(
     onQuizClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val pageLock = lock.takeIf { canPlay }
     val showLock = rememberLockDialog(lock)
     val lang = LocalLang.current
     val cs = challengeStringsFor(lang)
@@ -247,7 +246,7 @@ fun ChallengeBanner(
     val remaining = leftText((if (started) endMs else startMs) - now, cs)
     val toPlay = if (started && canPlay) quiz.of(liveIdx).sumOf { it.waiting } else 0
     val detail = when {
-        pageLock != null -> cs.pause.replaceFirstChar { it.uppercase() }
+        lock != null -> cs.pause.replaceFirstChar { it.uppercase() }
         !started -> cs.startsOnFmt.format(shortDate(startMs, lang))
         pct == null -> if (cur == null || loading) cs.bannerLoading else cs.noScoreYet
         grade?.onPodium == true -> "$pct % · ${deal.rewardOf(grade)} €"
@@ -259,7 +258,7 @@ fun ChallengeBanner(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clickable(role = Role.Button) { if (pageLock != null) showLock(false) else onClick() }
+                Modifier.weight(1f).clickable(role = Role.Button) { if (lock != null) showLock(false) else onClick() }
                     .heightIn(min = 52.dp).padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {

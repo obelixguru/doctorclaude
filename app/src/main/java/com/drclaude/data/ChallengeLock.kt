@@ -1,9 +1,9 @@
 package com.drclaude.data
 
 /**
- * THE GAME WAITS FOR A GREEN GLUCOSE. The quiz, and on the child's phone the whole challenge page, opens
- * only while the big number of the home page is green: a fresh reading between 70 and 170. Not in a low,
- * not in a high, not without a signal. Only the DOOR is closed: what is already open stays open, and once
+ * THE GAME WAITS FOR A GREEN GLUCOSE. The challenge page, its quiz and the window of a finished challenge
+ * open, on every phone, only while the big number of the home page is green: a fresh reading between 70 and
+ * 170. Not in a low, not in a high, not without a signal. Only the DOOR is closed: what is already open stays open, and once
  * closed it opens again when the number is green again.
  *
  * It changes nothing to an alarm or a dose.

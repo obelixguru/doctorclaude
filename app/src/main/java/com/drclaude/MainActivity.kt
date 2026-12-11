@@ -689,10 +689,10 @@ class MainActivity : ComponentActivity() {
         var challengeFor by remember { mutableStateOf<String?>(null) }
         var challengeTick by remember { mutableStateOf(0) }
         var challengeEntry by remember { mutableStateOf<ChallengeTab?>(null) }
-        // The quiz opens while the glucose is green, on every phone; so does the whole page on the child's. Looked
-        // at again with each reading, when the app comes back, and every few seconds: a signal can get lost. What is
-        // already open stays open; leaving the app for a while closes it, or it would still be there the next
-        // morning, whatever the glucose.
+        // The challenge and its quiz open while the glucose is green, on every phone. Looked at again with each
+        // reading, when the app comes back, and every few seconds: a signal can get lost. What is already open
+        // stays open; leaving the app for a while closes it, or it would still be there the next morning,
+        // whatever the glucose.
         var challengeLock by remember { mutableStateOf(ChallengeLock.of(state.current, System.currentTimeMillis())) }
         LaunchedEffect(state.patientId, state.current?.timestampMs, state.current?.valueMgDl) {
             this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -702,7 +702,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(longAway.intValue) { if (childDevice && longAway.intValue > 0) challengeEntry = null }
+        LaunchedEffect(longAway.intValue) { if (longAway.intValue > 0) challengeEntry = null }
         // ── THE ASSISTANT AND THE CHILD'S PLACE ── Both close when the app moves to somebody else's record.
         val chatState by app.chat.state.collectAsStateWithLifecycle()
         var chatAllowed by remember { mutableStateOf(false) }
@@ -953,13 +953,16 @@ class MainActivity : ComponentActivity() {
                     UpdateBanner(lang)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     // End of a challenge: "DÉFI RÉUSSI !" and what it won (or "terminé"), once per phone — never
-                    // over a ringing alarm, whose banner must stay visible.
+                    // over a ringing alarm, whose banner must stay visible. Like the page, it waits for a green
+                    // glucose to open.
                     val cel = challengeState?.celebration
-                        ?.takeIf { "${state.patientId}:${it.result.index}:${it.rewardEur}" !in challengeSeen }
-                    if (cel != null && challengeDeal != null && !currentAlert.isUrgent) {
+                    val celId = cel?.let { "${state.patientId}:${it.result.index}:${it.rewardEur}" }?.takeIf { it !in challengeSeen }
+                    var celOpen by remember(celId) { mutableStateOf(false) }
+                    LaunchedEffect(celId, challengeLock == null) { if (challengeLock == null) celOpen = true }
+                    if (cel != null && celId != null && celOpen && challengeDeal != null && !currentAlert.isUrgent) {
                         ChallengeCelebrationDialog(cel) {
                             val pid = state.patientId
-                            challengeSeen.add("$pid:${cel.result.index}:${cel.rewardEur}")
+                            challengeSeen.add(celId)
                             if (pid != null) lifecycleScope.launch {
                                 challenge.markCelebrated(pid, cel.result.index, cel.result.pct ?: 0)
                                 challengeTick++
