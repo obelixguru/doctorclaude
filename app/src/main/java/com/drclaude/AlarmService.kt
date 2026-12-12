@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
@@ -38,6 +39,13 @@ class AlarmService : Service() {
     private var vibrator: Vibrator? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable { stopEverything(); stopSelf() }
+    private val restoreRun = Runnable { restoreAlarmStream() }
+
+    override fun onCreate() {
+        super.onCreate()
+        // If a previous process died mid-ring with the ALARM stream boosted, put it back now.
+        reconcilePendingRestore()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -108,6 +116,10 @@ class AlarmService : Service() {
         // we still vibrate if asked. Otherwise scale the ALARM-stream track to the chosen loudness.
         if (volumePct > 0) {
             playing = true
+            // The chime rides the SYSTEM alarm-stream volume, which the side rocker does NOT set —
+            // a low/zero alarm-stream level made it inaudible. Push the alarm stream to max for the
+            // ring (the chosen % is realised by the track gain below), then restore it afterwards.
+            boostAlarmStream()
             val gain = (volumePct / 100f).coerceIn(0f, 1f)
             val t = Thread {
                 try {
@@ -159,15 +171,18 @@ class AlarmService : Service() {
             }
             toneThread = t
             t.start()
+            // Restore the user's alarm-stream level a few seconds later (also restored on stop).
+            mainHandler.removeCallbacks(restoreRun)
+            mainHandler.postDelayed(restoreRun, BOOST_HOLD_MS)
         }
         if (vibrate) gentleVibrate()
     }
 
     /** Two soft notes (G5 → C6), low amplitude, with fades → a calm "ding-dong". */
     private fun buildChime(sr: Int): ShortArray {
-        val n1 = tone(sr, 784.0, 180, amp = 0.45)   // G5
+        val n1 = tone(sr, 784.0, 180, amp = 0.60)   // G5
         val gap = ShortArray(sr * 70 / 1000)
-        val n2 = tone(sr, 1047.0, 260, amp = 0.42)  // C6
+        val n2 = tone(sr, 1047.0, 260, amp = 0.58)  // C6
         return concat(n1, gap, n2)
     }
 
@@ -198,7 +213,7 @@ class AlarmService : Service() {
         return out
     }
 
-    /** One short, soft buzz — not a repeating waveform. */
+    /** A double pulse (buzz — pause — buzz): easier to feel than a single short buzz. */
     private fun gentleVibrate() {
         try {
             vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -206,18 +221,55 @@ class AlarmService : Service() {
             } else {
                 @Suppress("DEPRECATION") getSystemService(VIBRATOR_SERVICE) as Vibrator
             }
+            val pattern = longArrayOf(0, 250, 150, 250) // wait, buzz, pause, buzz
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
             } else {
-                @Suppress("DEPRECATION") vibrator?.vibrate(250)
+                @Suppress("DEPRECATION") vibrator?.vibrate(pattern, -1)
             }
         } catch (_: Exception) { }
+    }
+
+    // ── Alarm-stream boost so the chime is actually audible, then restored ────────────────────────
+    private fun boostAlarmStream() {
+        try {
+            val am = getSystemService(AudioManager::class.java) ?: return
+            val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // Guard: if a boost is already pending, don't overwrite the saved prior level with max.
+            if (prefs.getBoolean(KEY_PENDING, false)) return
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            prefs.edit().putInt(KEY_PRIOR, cur).putBoolean(KEY_PENDING, true).apply()
+            am.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+        } catch (_: Exception) { /* DND / OEM policy may refuse; the chime still plays as-is */ }
+    }
+
+    private fun restoreAlarmStream() {
+        try {
+            val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_PENDING, false)) return
+            val prior = prefs.getInt(KEY_PRIOR, -1)
+            prefs.edit().putBoolean(KEY_PENDING, false).remove(KEY_PRIOR).apply()
+            if (prior >= 0) {
+                getSystemService(AudioManager::class.java)
+                    ?.setStreamVolume(AudioManager.STREAM_ALARM, prior, 0)
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** A process death mid-ring could strand the alarm stream at max; put it back on next create. */
+    private fun reconcilePendingRestore() {
+        if (getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PENDING, false)) {
+            restoreAlarmStream()
+        }
     }
 
     private fun stopEverything() {
         playing = false
         isRinging = false
         mainHandler.removeCallbacks(autoStop)
+        mainHandler.removeCallbacks(restoreRun)
+        restoreAlarmStream()
         try { audioTrack?.pause() } catch (_: Exception) {}
         try { audioTrack?.flush() } catch (_: Exception) {}
         try { audioTrack?.stop() } catch (_: Exception) {}
@@ -240,6 +292,10 @@ class AlarmService : Service() {
         private const val NOTIF_ID = 4201
         private const val MAX_RING_MS = 60_000L // self-clear after a minute if nothing else does
         private const val CHIME_REPEATS = 2     // ding-dong repeats per alert
+        private const val BOOST_HOLD_MS = 6_000L // hold the alarm stream up long enough for the chime
+        private const val PREFS = "mechabetics_alarm_svc"
+        private const val KEY_PRIOR = "prior_alarm_vol"
+        private const val KEY_PENDING = "boost_pending"
         const val ACTION_STOP = "com.drclaude.ALARM_STOP"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_BODY = "body"
