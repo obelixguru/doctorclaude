@@ -3,8 +3,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accessSubject } from "../_shared/access.ts";
 import { chatJsonInTurn } from "../_shared/llm.ts";
 import {
-  agreed, buildPack, byDay, checkPrompt, type Draft, firstWeekOfChallenge, GREEN, greenMix, HELP_BATCH, helpPrompt, isGreen, mergeAnswers,
-  neverAsked, plainWeek, QUIZ_BATCH, type QuizCat, quizMix, type QuizPack, type QuizParts, type QuizQuestion, quizWeek, readHelps, readQuestions,
+  agreed, buildPack, byDay, checkPrompt, courseChallenge, type Draft, firstWeekOfChallenge, GREEN, greenMix, HELP_BATCH, helpPrompt, isCourse,
+  isCoursePack, isGreen, mergeAnswers, mergeCourse, neverAsked, plainWeek, QUIZ_BATCH, type QuizCat, quizMix, type QuizPack, type QuizParts, type QuizQuestion, quizWeek, readHelps, readQuestions,
   regionalCat, type Results, resultsIn, shuffled, stillToWrite, WEEKS_PER_CHALLENGE, withHelp, withoutHelp, writePrompt,
 } from "../_shared/quiz.ts";
 
@@ -18,6 +18,8 @@ import {
 // questions are written in the background by the models, one after the other, long before they are due, and
 // so is the help that goes with each one (a hint, a short lesson, a second question).
 // The extra questions of the green days (_shared/quiz.ts) are written last, and kept as weeks of their own.
+// A course (videos and their questions, written by hand) is a row of its own too, put there with SQL: nothing
+// is written for it here, its answers are only kept.
 // Only the school year, its programme and how the last questions went reach them: no name, no health
 // data. The programme is sent as typed in `school_topics`, so it must hold neither a name nor a school.
 
@@ -75,11 +77,17 @@ interface Week {
   tries: number | null;
 }
 
-async function weeksOf(subject: string): Promise<Week[]> {
+/** Every row of one person: the weeks and their extra questions, then the courses. */
+async function rowsOf(subject: string): Promise<Week[]> {
   const { data, error } = await db.from("mechabetics_quiz")
     .select("week, pack, parts, answers, source, claimed_at, tries").eq("subject", subject).order("week", { ascending: true });
   if (error) throw new Error(`quiz not read: ${error.message}`);
   return (data ?? []) as Week[];
+}
+
+/** The weeks alone: a course is never written, helped or counted as one. */
+async function weeksOf(subject: string): Promise<Week[]> {
+  return (await rowsOf(subject)).filter((r) => !isCourse(r.week));
 }
 
 /** The week is here and not fully written: the models' questions, and the bank for the rest. */
@@ -253,7 +261,9 @@ Deno.serve(async (req: Request) => {
     const settings = { start: deal.start_date.slice(0, 10), rewards: deal.rewards ?? {}, ref: deal.baseline_ref };
     if (now < 0) return json({ ok: true, deal: settings, week: now, weeks: [] });
 
-    let rows = await weeksOf(subject);
+    const all = await rowsOf(subject);
+    let rows = all.filter((r) => !isCourse(r.week));
+    const courses = all.filter((r) => isCourse(r.week) && isCoursePack(r.pack));
     const open = firstWeekOfChallenge(now);
     const missing = [];
     for (let w = open; w <= now; w++) if (!rows.find((r) => r.week === w)?.pack) missing.push(w);
@@ -277,13 +287,34 @@ Deno.serve(async (req: Request) => {
       if (lost) console.error(`quiz: answers not saved: ${lost.message}`);
       else row.answers = merged; // only what is on record is given back: the phone sends the rest again
     }
+    // The course of this challenge and of the one before, like their weeks.
+    const courseShown = (r: Week) => {
+      const first = courseChallenge(r.week) * WEEKS_PER_CHALLENGE;
+      return first >= from && first <= now;
+    };
+    for (const row of courses) {
+      if (!courseShown(row) || !sent[String(row.week)]) continue;
+      const known = row.answers ?? {};
+      // deno-lint-ignore no-explicit-any
+      const merged = mergeCourse(row.pack as any, known, sent[String(row.week)]);
+      if (Object.keys(merged).length === Object.keys(known).length) continue;
+      const { error: lost } = await db.from("mechabetics_quiz")
+        .update({ answers: merged, updated_at: new Date().toISOString() }).eq("subject", subject).eq("week", row.week);
+      if (lost) console.error(`quiz: course answers not saved: ${lost.message}`);
+      else row.answers = merged;
+    }
 
     await prepare(subject, open, now, deal, rows, endsAt);
 
     const list = (green: boolean) =>
       rows.filter((r) => shown(r) && isGreen(r.week) === green)
         .map((r) => ({ week: r.week, id: r.pack!.id, questions: r.pack!.questions, answers: r.answers ?? {} }));
-    return json({ ok: true, deal: settings, week: now, weeks: list(false), green: list(true) });
+    const courseList = courses.filter(courseShown).map((r) => {
+      // deno-lint-ignore no-explicit-any
+      const p = r.pack as any;
+      return { week: r.week, id: p.id, title: p.title, points: p.points, lessons: p.lessons, questions: p.questions, answers: r.answers ?? {} };
+    });
+    return json({ ok: true, deal: settings, week: now, weeks: list(false), green: list(true), courses: courseList });
   } catch (e) {
     const msg = (e as Error)?.message ?? String(e);
     console.error(`quiz: ${msg}`);

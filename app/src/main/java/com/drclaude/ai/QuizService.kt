@@ -3,8 +3,10 @@ package com.drclaude.ai
 import android.util.Log
 import com.drclaude.data.ChallengeDeal
 import com.drclaude.data.ChallengeGrade
+import com.drclaude.data.CourseLesson
 import com.drclaude.data.CredentialsStore
 import com.drclaude.data.QuizBook
+import com.drclaude.data.QuizCourse
 import com.drclaude.data.QuizQuestion
 import com.drclaude.data.QuizRules
 import com.drclaude.data.QuizText
@@ -130,8 +132,9 @@ object QuizCodec {
         for ((w, a) in p) put(w.toString(), JSONObject().apply { for ((q, c) in a) put(q, c) })
     }
 
-    /** {ok, deal: {start, rewards, ref}, weeks: [{week, questions, answers}], green: [the same]} — a week or
-     *  a question that does not read is left out, never half shown. */
+    /** {ok, deal: {start, rewards, ref}, weeks: [{week, questions, answers}], green: [the same], courses: [{week,
+     *  title, points, lessons, questions, answers}]} — a week, a course or a question that does not read is left out,
+     *  never half shown. */
     fun book(o: JSONObject): QuizBook {
         val deal = o.optJSONObject("deal")?.let { d ->
             val start = runCatching { LocalDate.parse(d.optString("start").take(10)) }.getOrNull() ?: return@let null
@@ -143,7 +146,36 @@ object QuizCodec {
             )
         }
         val green = weeks(o.optJSONArray("green")).associateBy { it.week }
-        return QuizBook(deal, weeks(o.optJSONArray("weeks")).map { it.copy(green = green[QuizRules.GREEN + it.week]) })
+        return QuizBook(
+            deal, weeks(o.optJSONArray("weeks")).map { it.copy(green = green[QuizRules.GREEN + it.week]) },
+            o.optJSONArray("courses").objects().mapNotNull { course(it) },
+        )
+    }
+
+    /** Only an id of YouTube's own shape ever reaches the player. */
+    private val VIDEO = Regex("^[A-Za-z0-9_-]{11}$")
+
+    private fun course(c: JSONObject): QuizCourse? {
+        val week = c.optInt("week", -1)
+        if (week < QuizRules.COURSE) return null
+        val lessons = c.optJSONArray("lessons").objects().mapNotNull { l ->
+            val id = l.optString("id")
+            val video = l.optString("video")
+            val title = text(l.optJSONObject("title"))
+            if (id.isBlank() || !VIDEO.matches(video) || title == null) null
+            else CourseLesson(
+                id, title, video, l.optInt("seconds", 0).coerceAtLeast(0), l.optString("channel"), text(l.optJSONObject("about")),
+                start = l.optInt("start", 0).coerceAtLeast(0),
+            )
+        }.distinctBy { it.id }
+        if (lessons.isEmpty()) return null
+        val ids = lessons.mapTo(HashSet()) { it.id }
+        val questions = c.optJSONArray("questions").objects().mapNotNull { question(it) }.filter { it.part in ids }
+        val points = c.optDouble("points", 1.0).takeIf { it.isFinite() && it >= 0 } ?: 1.0
+        return QuizCourse(
+            week, text(c.optJSONObject("title")) ?: QuizText("IA", "IA"), points.coerceAtMost(QuizRules.MAX_BONUS), lessons,
+            QuizWeek(week, questions, answers(c.optJSONObject("answers"))),
+        )
     }
 
     private fun weeks(list: JSONArray?): List<QuizWeek> = list.objects().mapNotNull { w ->
@@ -158,6 +190,7 @@ object QuizCodec {
             tip = text(q.optJSONObject("tip")),
             lesson = text(q.optJSONObject("lesson")),
             again = q.optJSONObject("again")?.let { bare(it, "${first.id}/2", first.cat) },
+            part = q.optString("part").ifBlank { null },
         )
     }
 

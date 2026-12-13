@@ -12,6 +12,10 @@ import kotlin.math.min
 //
 // A GREEN DAY OPENS MORE. Each finished day that is green in the calendar opens five extra questions the day
 // after. They make up for what was missed or left aside, and the five points stay the most there is.
+//
+// A COURSE, outside the school programme. A challenge can carry one: a few short videos, watched in the app, each
+// followed by its own questions, which open only once the video has been watched. Its point (what the course
+// says it is worth) comes on top of the quiz's five, and like them it can only be won, never lost.
 
 /** A text in the two languages of the app. */
 data class QuizText(val fr: String, val es: String) {
@@ -33,6 +37,8 @@ data class QuizQuestion(
     val lesson: QuizText? = null,
     /** The second question of a missed one: the same idea, other words. Its id is "<id>/2". */
     val again: QuizQuestion? = null,
+    /** In a course: the lesson whose video opens this question. */
+    val part: String? = null,
 )
 
 /** One week of questions, with the answers given so far (question id → choice). */
@@ -70,9 +76,61 @@ data class QuizWeek(
     val isGreen: Boolean get() = week >= QuizRules.GREEN
 }
 
+/** One video of a course, or the passage of it that makes the lesson: from [start], [seconds] long. */
+data class CourseLesson(
+    val id: String,
+    val title: QuizText,
+    /** The YouTube id: eleven letters, digits, "-" or "_". */
+    val video: String,
+    /** How long the lesson lasts. 0: the whole video, as long as the player says. */
+    val seconds: Int,
+    val channel: String,
+    /** What to keep in mind, shown once the video is watched. */
+    val about: QuizText? = null,
+    /** Where the lesson begins in the video, in seconds. */
+    val start: Int = 0,
+) {
+    /** A passage of the video, not all of it. */
+    val isPassage: Boolean get() = seconds > 0
+    /** Where the passage stops in the video; 0 for the whole video. */
+    val end: Int get() = if (isPassage) start + seconds else 0
+    /** What this phone keeps its watching under: the same video may give two passages. */
+    val key: String get() = if (start > 0) "${video}_$start" else video
+}
+
+/** A course: its videos in order, and all their questions in one set, each question tied to its video. */
+data class QuizCourse(
+    /** Kept, and answered, as week [QuizRules.COURSE] + the index of its challenge. */
+    val week: Int,
+    val title: QuizText,
+    /** Everything right. */
+    val points: Double,
+    val lessons: List<CourseLesson>,
+    /** Every question; the answers also say which videos were watched ([QuizRules.seenId]). */
+    val quiz: QuizWeek,
+) {
+    val challenge: Int get() = week - QuizRules.COURSE
+    fun seen(l: CourseLesson): Boolean = quiz.answers[QuizRules.seenId(l.id)] == 1
+    /** The questions of one video. */
+    fun quizOf(l: CourseLesson): QuizWeek = quiz.copy(questions = quiz.questions.filter { it.part == l.id }, green = null)
+    /** A video opens once the one before it is watched and its questions answered (a second chance can wait). */
+    fun opens(i: Int): Boolean = i <= 0 || lessons.getOrNull(i - 1)?.let { seen(it) && quizOf(it).left == 0 } == true
+    val seenCount: Int get() = lessons.count { seen(it) }
+    /** The questions still to answer, second chances included. */
+    val toPlay: Int get() = quiz.toPlay
+    val done: Boolean get() = seenCount == lessons.size && quiz.done
+}
+
 /** The deal and the quizzes, as last read from the server — plus what was answered since. */
-data class QuizBook(val deal: ChallengeDeal? = null, val weeks: List<QuizWeek> = emptyList()) {
-    fun week(n: Int): QuizWeek? = (weeks + weeks.mapNotNull { it.green }).firstOrNull { it.week == n }
+data class QuizBook(
+    val deal: ChallengeDeal? = null,
+    val weeks: List<QuizWeek> = emptyList(),
+    val courses: List<QuizCourse> = emptyList(),
+) {
+    fun week(n: Int): QuizWeek? = (weeks + weeks.mapNotNull { it.green } + courses.map { it.quiz }).firstOrNull { it.week == n }
+    fun courseOf(challenge: Int): QuizCourse? = courses.firstOrNull { it.challenge == challenge }
+    /** Everything still to answer in one challenge: its weeks, their extra questions, and its course. */
+    fun waitingIn(challenge: Int): Int = of(challenge).sumOf { it.waiting } + (courseOf(challenge)?.toPlay ?: 0)
     /** The same book with only the extra questions that are open: the ones of the day after a green day, and
      *  the ones already answered. [isGreen] takes a day counted from the first one of the deal. */
     fun opened(isGreen: (Int) -> Boolean): QuizBook = copy(
@@ -89,8 +147,47 @@ data class QuizBook(val deal: ChallengeDeal? = null, val weeks: List<QuizWeek> =
         weeks.filter { Math.floorDiv(it.week, QuizRules.WEEKS) == challenge }.sortedByDescending { it.week }
 }
 
-/** What the score needs: the points per challenge, and which challenges were read. */
-data class QuizScores(val pts: Map<Int, Double> = emptyMap(), val read: Set<Int> = emptySet())
+/** What the score needs: the points per challenge, and which challenges were read. A course's points, and the
+ *  most it can bring, are apart: they come on top of the quiz's. */
+data class QuizScores(
+    val pts: Map<Int, Double> = emptyMap(),
+    val read: Set<Int> = emptySet(),
+    val course: Map<Int, Double> = emptyMap(),
+    val courseMax: Map<Int, Double> = emptyMap(),
+)
+
+/**
+ * The seconds of a video really played, one bit per second. Only playing time counts, at up to twice the normal
+ * speed: jumping ahead marks nothing, and a part seen twice counts once. With a passage ([from], [length] seconds)
+ * only the seconds inside it count, bit 0 being its first second. Pure, so that it can be tested.
+ */
+class WatchTracker(val bits: java.util.BitSet = java.util.BitSet(), private val from: Int = 0, private val length: Int = 0) {
+    private var last = -1.0
+
+    /** One look at the player, about every second; [at] is where the video is. True when a second was added. */
+    fun tick(playing: Boolean, at: Double): Boolean {
+        val t = at - from
+        val inside = t >= 0 && (length <= 0 || t <= length + 1)
+        val before = last
+        last = if (playing && inside) t else -1.0
+        if (!playing || !inside || before < 0 || t <= before || t - before > MAX_STEP) return false
+        val first = before.toInt()
+        val until = maxOf(first + 1, t.toInt()).let { if (length > 0) minOf(it, length) else it }
+        if (until <= first) return false
+        val had = bits.cardinality()
+        bits.set(first, until)
+        return bits.cardinality() != had
+    }
+
+    val seconds: Int get() = bits.cardinality()
+
+    companion object {
+        /** Between two looks a second apart; more is a jump. */
+        const val MAX_STEP = 3.0
+        /** What must be played of a video of [seconds]. */
+        fun needed(seconds: Double): Int = maxOf(1, (seconds * QuizRules.WATCHED).toInt())
+    }
+}
 
 object QuizRules {
     const val WEEKS = 2
@@ -102,6 +199,12 @@ object QuizRules {
     const val PER_GREEN_DAY = 5
     /** The extra questions of week n are kept, and answered, as week GREEN + n. Same figure on the server. */
     const val GREEN = 1000
+    /** The course of challenge k is kept, and answered, as week COURSE + k. Same figure on the server. */
+    const val COURSE = 2000
+    /** A watched video is answered as this "question", with 1. Same key on the server. */
+    fun seenId(lesson: String): String = "seen/$lesson"
+    /** The share of a video to watch before its questions open. */
+    const val WATCHED = 0.85
 
     private fun share(n: Int, of: QuizWeek): Double = if (of.questions.isEmpty()) 0.0 else PER_WEEK * n / of.questions.size
     /** What a week has brought so far. An extra question is worth as much as another, up to the week's most. */
@@ -109,9 +212,18 @@ object QuizRules {
     /** What its unanswered questions and its second chances can still bring. */
     fun stillToWin(w: QuizWeek): Double = min(PER_WEEK - points(w), share(w.waiting, w))
 
+    /** What a course has brought so far: its points shared out between its questions. */
+    fun points(c: QuizCourse): Double =
+        if (c.quiz.questions.isEmpty()) 0.0 else min(c.points, c.points * c.quiz.right / c.quiz.questions.size)
+    fun stillToWin(c: QuizCourse): Double =
+        if (c.quiz.questions.isEmpty()) 0.0 else min(c.points - points(c), c.points * c.toPlay / c.quiz.questions.size)
+
     fun scores(book: QuizBook): QuizScores {
         val by = book.weeks.groupBy { Math.floorDiv(it.week, WEEKS) }
-        return QuizScores(by.mapValues { (_, w) -> w.sumOf { points(it) } }, by.keys)
+        return QuizScores(
+            by.mapValues { (_, w) -> w.sumOf { points(it) } }, by.keys,
+            book.courses.associate { it.challenge to points(it) }, book.courses.associate { it.challenge to it.points },
+        )
     }
 
     fun weekAt(now: Long, cal: ChallengeCalendar): Int = Math.floorDiv(ChallengeEngine.dayIdxOf(now, cal), DAYS)
@@ -121,7 +233,10 @@ object QuizRules {
      *  own, not sent yet. */
     fun withPending(book: QuizBook, pending: Map<Int, Map<String, Int>>): QuizBook {
         fun QuizWeek.mine() = pending[week]?.let { copy(answers = it + answers) } ?: this
-        return book.copy(weeks = book.weeks.map { w -> w.mine().let { it.copy(green = it.green?.mine()) } })
+        return book.copy(
+            weeks = book.weeks.map { w -> w.mine().let { it.copy(green = it.green?.mine()) } },
+            courses = book.courses.map { it.copy(quiz = it.quiz.mine()) },
+        )
     }
 
     /** What is still to send: answers to a quiz the server shows, and that it does not have yet. A second

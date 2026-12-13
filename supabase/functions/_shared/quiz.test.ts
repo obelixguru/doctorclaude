@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aboutTreatment, agreed, buildPack, byDay, checkPrompt, type Draft, firstWeekOfChallenge, GREEN, GREEN_PER_DAY, greenMix, helpPrompt, isGreen, plainWeek, mergeAnswers, neverAsked, QUIZ_BATCH, type QuizCat,
+  aboutTreatment, agreed, buildPack, byDay, checkPrompt, COURSE, courseChallenge, type CoursePack, type Draft, firstWeekOfChallenge, GREEN, GREEN_PER_DAY, greenMix,
+  helpPrompt, isCourse, isCoursePack, isGreen, plainWeek, mergeAnswers, mergeCourse, neverAsked, QUIZ_BATCH, type QuizCat, seenId,
   quizMix, type QuizParts, quizWeek, readHelps, readQuestion, readQuestions, regionalCat, resultsIn, sameKey, shuffled, stillToWrite, withHelp,
   withoutHelp, writePrompt,
 } from "./quiz.ts";
@@ -231,4 +232,55 @@ test("a regional language has its own place only where the school teaches one", 
   assert.deepEqual([regionalCat("basque"), regionalCat("latin"), regionalCat(null), regionalCat("math")], ["basque", null, null, null]);
   const mix = quizMix("galician");
   assert.deepEqual([...new Set(buildPack("w3", full(mix), [], mix)!.questions.map((q) => q.cat))], ["math", "science", "world", "spanish", "galician", "english"]);
+});
+
+// ── A course ──
+
+const both = (t: string) => ({ fr: t, es: t });
+const course = (): CoursePack => ({
+  id: "course-test", kind: "course", title: both("Cours"), points: 1,
+  lessons: [
+    { id: "l1", title: both("Un"), video: "abcdefghijk", seconds: 120 },
+    { id: "l2", title: both("Deux"), video: "ABCDEFGHIJ_", seconds: 300 },
+  ],
+  questions: [
+    { id: "c1", cat: "ai", part: "l1", q: both("?"), choices: [both("a"), both("b")], ok: 1, why: both(""), lesson: both("x"), again: { q: both("?"), choices: [both("a"), both("b")], ok: 0, why: both("") } },
+    { id: "c2", cat: "ai", part: "l2", q: both("?"), choices: [both("a"), both("b")], ok: 0, why: both("") },
+  ],
+});
+
+test("a course is a row of its own: never a week, never extra questions", () => {
+  assert.equal(isCourse(COURSE + 1), true);
+  assert.equal(isGreen(COURSE + 1), false);
+  assert.equal(isGreen(GREEN + 3), true);
+  assert.equal(isCourse(GREEN + 3), false);
+  assert.equal(courseChallenge(COURSE + 1), 1);
+});
+
+test("a course reads only with YouTube ids and questions tied to its videos", () => {
+  assert.equal(isCoursePack(course()), true);
+  assert.equal(isCoursePack({ ...course(), kind: undefined }), false);
+  assert.equal(isCoursePack({ ...course(), lessons: [] }), false);
+  assert.equal(isCoursePack({ ...course(), lessons: [{ ...course().lessons[0], video: "<script>x</script>" }] }), false);
+  assert.equal(isCoursePack({ ...course(), questions: [{ ...course().questions[0], part: "l9" }] }), false);
+  // A passage of a video: where it starts, in whole seconds.
+  const passage = (start: unknown) => ({ ...course(), lessons: [{ ...course().lessons[0], start, seconds: 30 }, course().lessons[1]] });
+  assert.equal(isCoursePack(passage(33)), true);
+  assert.equal(isCoursePack(passage(-1)), false);
+  assert.equal(isCoursePack(passage("33")), false);
+  assert.equal(isCoursePack(passage(1.5)), false);
+});
+
+test("the questions of a video are taken only once the video was watched", () => {
+  const p = course();
+  // Answered before watching: refused.
+  assert.deepEqual(mergeCourse(p, {}, { c1: 1 }), {});
+  // Watched and answered in the same call: both kept.
+  assert.deepEqual(mergeCourse(p, {}, { [seenId("l1")]: 1, c1: 0 }), { "seen/l1": 1, c1: 0 });
+  // The second question of a missed one, then nothing more: the first answer counts.
+  const known = { "seen/l1": 1, c1: 0 };
+  assert.deepEqual(mergeCourse(p, known, { c1: 1, "c1/2": 0 }), { ...known, "c1/2": 0 });
+  // Another video is still closed; a "seen" that is not 1 means nothing.
+  assert.deepEqual(mergeCourse(p, known, { c2: 0, [seenId("l2")]: 2 }), known);
+  assert.deepEqual(mergeCourse(p, known, { [seenId("l9")]: 1 }), known);
 });

@@ -1,0 +1,931 @@
+{
+ "id": "course-ia-1",
+ "kind": "course",
+ "title": {
+  "fr": "L'IA en 6 vidéos",
+  "es": "La IA en 6 vídeos"
+ },
+ "points": 1,
+ "lessons": [
+  {
+   "id": "ia1",
+   "video": "hDgX2je_ll4",
+   "start": 33,
+   "seconds": 30,
+   "channel": "Maître Lucas",
+   "title": {
+    "fr": "C'est quoi l'IA ?",
+    "es": "¿Qué es la IA?"
+   },
+   "about": {
+    "fr": "L'IA (intelligence artificielle), c'est une machine qui apprend et décide un peu comme nous. Elle est déjà partout : YouTube s'en sert pour te proposer des vidéos.",
+    "es": "La IA (inteligencia artificial) es una máquina que aprende y decide un poco como nosotros. Ya está en todas partes: YouTube la usa para recomendarte vídeos."
+   }
+  },
+  {
+   "id": "ia2",
+   "video": "UHCDJRQHvqg",
+   "start": 36,
+   "seconds": 30,
+   "channel": "Les Niouzz (RTBF)",
+   "title": {
+    "fr": "Comment ChatGPT répond",
+    "es": "Cómo responde ChatGPT"
+   },
+   "about": {
+    "fr": "ChatGPT ou Claude, ce n'est pas une personne cachée : c'est un programme. Il a lu une énorme quantité de textes et écrit sa réponse mot après mot.",
+    "es": "ChatGPT o Claude no es una persona escondida: es un programa. Ha leído una cantidad enorme de textos y escribe su respuesta palabra a palabra."
+   }
+  },
+  {
+   "id": "ia3",
+   "video": "D0w_KCltMV4",
+   "start": 0,
+   "seconds": 28,
+   "channel": "TutoZilla",
+   "title": {
+    "fr": "Se connecter à Claude",
+    "es": "Entrar en Claude"
+   },
+   "about": {
+    "fr": "Dans l'appli Claude, on se connecte avec un compte Google, Apple ou une adresse mail. Claude, c'est 18 ans et plus : tu l'utilises avec un parent, sur son compte.",
+    "es": "En la app de Claude se entra con una cuenta de Google, de Apple o un correo. Claude es para mayores de 18: lo usas con tu padre o tu madre, en su cuenta."
+   }
+  },
+  {
+   "id": "ia4",
+   "video": "UNHVmgvvzxs",
+   "start": 201,
+   "seconds": 25,
+   "channel": "Le Récap Express",
+   "title": {
+    "fr": "Réviser avec l'IA",
+    "es": "Estudiar con la IA"
+   },
+   "about": {
+    "fr": "L'IA peut se tromper : vérifie avec ton cours. Ne lui donne jamais d'informations personnelles. La règle : elle te pose des questions, c'est toi qui cherches.",
+    "es": "La IA puede equivocarse: compruébalo con tu libro. Nunca le des datos personales. La regla: ella te hace preguntas y tú buscas la respuesta."
+   }
+  },
+  {
+   "id": "ia5",
+   "video": "5UvLW5AaTS0",
+   "start": 42,
+   "seconds": 30,
+   "channel": "TFO Jeunesse",
+   "title": {
+    "fr": "L'IA peut se tromper",
+    "es": "La IA puede equivocarse"
+   },
+   "about": {
+    "fr": "Une IA ne sait pas toujours distinguer le vrai du faux. Quand elle invente une chose fausse, on appelle ça une « hallucination ». Alors on vérifie toujours.",
+    "es": "Una IA no siempre distingue lo verdadero de lo falso. Cuando se inventa algo falso, se llama «alucinación». Por eso siempre hay que comprobar."
+   }
+  },
+  {
+   "id": "ia6",
+   "video": "2qZPyGZrdj4",
+   "start": 30,
+   "seconds": 30,
+   "channel": "TFO Jeunesse",
+   "title": {
+    "fr": "Les deepfakes",
+    "es": "Los deepfakes"
+   },
+   "about": {
+    "fr": "Un deepfake (hypertrucage) est une vidéo, une image ou une voix fabriquée par une IA pour avoir l'air vraie. Il peut servir à tromper : avant de partager, on vérifie.",
+    "es": "Un deepfake es un vídeo, una imagen o una voz fabricados con IA para parecer reales. Puede servir para engañar: antes de compartir, se comprueba."
+   }
+  }
+ ],
+ "questions": [
+  {
+   "id": "ia1-1",
+   "cat": "ai",
+   "part": "ia1",
+   "q": {
+    "fr": "L'IA permet aux machines de…",
+    "es": "La IA permite a las máquinas…"
+   },
+   "choices": [
+    {
+     "fr": "se recharger toutes seules",
+     "es": "recargarse solas"
+    },
+    {
+     "fr": "changer de couleur",
+     "es": "cambiar de color"
+    },
+    {
+     "fr": "apprendre et prendre des décisions",
+     "es": "aprender y tomar decisiones"
+    },
+    {
+     "fr": "s'éteindre plus vite",
+     "es": "apagarse más rápido"
+    }
+   ],
+   "ok": 2,
+   "why": {
+    "fr": "Avec l'IA, une machine apprend et décide, un peu comme un humain.",
+    "es": "Con la IA, una máquina aprende y decide, un poco como una persona."
+   },
+   "tip": {
+    "fr": "La vidéo dit : « penser, apprendre et… »",
+    "es": "El vídeo dice: «pensar, aprender y…»"
+   },
+   "lesson": {
+    "fr": "L'IA permet aux machines, comme les ordinateurs ou les robots, d'apprendre et de prendre des décisions comme le feraient les humains.",
+    "es": "La IA permite a las máquinas, como los ordenadores o los robots, aprender y tomar decisiones como lo haría una persona."
+   },
+   "again": {
+    "q": {
+     "fr": "Dans « IA », que veut dire le A ?",
+     "es": "En «IA», ¿qué significa la A?"
+    },
+    "choices": [
+     {
+      "fr": "Artificielle",
+      "es": "Artificial"
+     },
+     {
+      "fr": "Amusante",
+      "es": "Divertida"
+     },
+     {
+      "fr": "Ancienne",
+      "es": "Antigua"
+     },
+     {
+      "fr": "Animale",
+      "es": "Animal"
+     }
+    ],
+    "ok": 0,
+    "why": {
+     "fr": "I pour intelligence, A pour artificielle.",
+     "es": "I de inteligencia, A de artificial."
+    }
+   }
+  },
+  {
+   "id": "ia1-2",
+   "cat": "ai",
+   "part": "ia1",
+   "q": {
+    "fr": "Où trouve-t-on déjà de l'IA ?",
+    "es": "¿Dónde hay ya IA?"
+   },
+   "choices": [
+    {
+     "fr": "Dans un stylo",
+     "es": "En un bolígrafo"
+    },
+    {
+     "fr": "Sur YouTube, pour te proposer des vidéos",
+     "es": "En YouTube, para recomendarte vídeos"
+    },
+    {
+     "fr": "Dans une gomme",
+     "es": "En una goma de borrar"
+    },
+    {
+     "fr": "Nulle part pour l'instant",
+     "es": "En ningún sitio todavía"
+    }
+   ],
+   "ok": 1,
+   "why": {
+    "fr": "L'IA est déjà autour de nous : YouTube s'en sert pour choisir les vidéos qu'il te propose.",
+    "es": "La IA ya está a nuestro alrededor: YouTube la usa para elegir los vídeos que te recomienda."
+   },
+   "tip": {
+    "fr": "Pense à l'appli où tu regardes des vidéos.",
+    "es": "Piensa en la app donde ves vídeos."
+   },
+   "lesson": {
+    "fr": "L'IA est déjà partout : YouTube l'utilise pour te proposer des vidéos. Un stylo ou une gomme ne sont pas programmés : pas d'IA dedans.",
+    "es": "La IA ya está en todas partes: YouTube la usa para recomendarte vídeos. Un bolígrafo o una goma no están programados: no tienen IA."
+   },
+   "again": {
+    "q": {
+     "fr": "La vidéo imagine un robot qui…",
+     "es": "El vídeo imagina un robot que…"
+    },
+    "choices": [
+     {
+      "fr": "fait la cuisine",
+      "es": "cocina"
+     },
+     {
+      "fr": "joue au foot",
+      "es": "juega al fútbol"
+     },
+     {
+      "fr": "va à l'école",
+      "es": "va al colegio"
+     },
+     {
+      "fr": "range ta chambre tout seul",
+      "es": "ordena tu habitación solo"
+     }
+    ],
+    "ok": 3,
+    "why": {
+     "fr": "« Un robot qui peut apprendre à ranger ta chambre tout seul. »",
+     "es": "«Un robot que puede aprender a ordenar tu habitación solo.»"
+    }
+   }
+  },
+  {
+   "id": "ia2-1",
+   "cat": "ai",
+   "part": "ia2",
+   "q": {
+    "fr": "Quand tu écris à ChatGPT, qui te répond ?",
+    "es": "Cuando escribes a ChatGPT, ¿quién te responde?"
+   },
+   "choices": [
+    {
+     "fr": "Un programme d'ordinateur",
+     "es": "Un programa de ordenador"
+    },
+    {
+     "fr": "Une personne qui tape très vite",
+     "es": "Una persona que escribe muy rápido"
+    },
+    {
+     "fr": "Un professeur",
+     "es": "Un profesor"
+    },
+    {
+     "fr": "Un robot avec des bras",
+     "es": "Un robot con brazos"
+    }
+   ],
+   "ok": 0,
+   "why": {
+    "fr": "Ce n'est pas un humain caché : c'est un programme, une intelligence artificielle.",
+    "es": "No es un humano escondido: es un programa, una inteligencia artificial."
+   },
+   "tip": {
+    "fr": "Ce n'est pas un humain caché derrière l'écran.",
+    "es": "No es un humano escondido detrás de la pantalla."
+   },
+   "lesson": {
+    "fr": "Derrière ChatGPT ou Claude, il n'y a personne qui tape vite. C'est un programme d'ordinateur : une intelligence artificielle.",
+    "es": "Detrás de ChatGPT o Claude no hay nadie escribiendo rápido. Es un programa de ordenador: una inteligencia artificial."
+   },
+   "again": {
+    "q": {
+     "fr": "ChatGPT, c'est…",
+     "es": "ChatGPT es…"
+    },
+    "choices": [
+     {
+      "fr": "un humain caché",
+      "es": "un humano escondido"
+     },
+     {
+      "fr": "un jeu vidéo",
+      "es": "un videojuego"
+     },
+     {
+      "fr": "une intelligence artificielle",
+      "es": "una inteligencia artificial"
+     },
+     {
+      "fr": "un réseau social",
+      "es": "una red social"
+     }
+    ],
+    "ok": 2,
+    "why": {
+     "fr": "C'est un programme : une intelligence artificielle.",
+     "es": "Es un programa: una inteligencia artificial."
+    }
+   }
+  },
+  {
+   "id": "ia2-2",
+   "cat": "ai",
+   "part": "ia2",
+   "q": {
+    "fr": "Pour apprendre, l'IA a lu…",
+    "es": "Para aprender, la IA ha leído…"
+   },
+   "choices": [
+    {
+     "fr": "un seul livre",
+     "es": "un solo libro"
+    },
+    {
+     "fr": "rien du tout",
+     "es": "nada de nada"
+    },
+    {
+     "fr": "seulement des BD",
+     "es": "solo cómics"
+    },
+    {
+     "fr": "des millions de livres et d'articles",
+     "es": "millones de libros y artículos"
+    }
+   ],
+   "ok": 3,
+   "why": {
+    "fr": "Imagine une énorme bibliothèque : l'IA a tout lu.",
+    "es": "Imagina una biblioteca enorme: la IA lo ha leído todo."
+   },
+   "tip": {
+    "fr": "La vidéo parle d'une énorme bibliothèque.",
+    "es": "El vídeo habla de una biblioteca enorme."
+   },
+   "lesson": {
+    "fr": "L'IA a lu une énorme quantité de textes : des millions de livres et d'articles. Avec tout ça, elle écrit sa réponse mot après mot.",
+    "es": "La IA ha leído una cantidad enorme de textos: millones de libros y artículos. Con todo eso, escribe su respuesta palabra a palabra."
+   },
+   "again": {
+    "q": {
+     "fr": "Comment l'IA écrit-elle sa réponse ?",
+     "es": "¿Cómo escribe la IA su respuesta?"
+    },
+    "choices": [
+     {
+      "fr": "Elle la recopie dans un livre",
+      "es": "La copia de un libro"
+     },
+     {
+      "fr": "Mot après mot, avec ce qu'elle a appris",
+      "es": "Palabra a palabra, con lo que ha aprendido"
+     },
+     {
+      "fr": "Quelqu'un l'écrit pour elle",
+      "es": "Alguien la escribe por ella"
+     },
+     {
+      "fr": "Elle la tire au sort",
+      "es": "La sortea"
+     }
+    ],
+    "ok": 1,
+    "why": {
+     "fr": "Elle mélange ce qu'elle a appris et écrit mot après mot.",
+     "es": "Mezcla lo que ha aprendido y escribe palabra a palabra."
+    }
+   }
+  },
+  {
+   "id": "ia3-1",
+   "cat": "ai",
+   "part": "ia3",
+   "q": {
+    "fr": "Pour se connecter à Claude, on peut utiliser…",
+    "es": "Para entrar en Claude se puede usar…"
+   },
+   "choices": [
+    {
+     "fr": "la carte de la cantine",
+     "es": "la tarjeta del comedor"
+    },
+    {
+     "fr": "un compte Google, Apple ou une adresse mail",
+     "es": "una cuenta de Google, de Apple o un correo"
+    },
+    {
+     "fr": "un code de jeu vidéo",
+     "es": "un código de videojuego"
+    },
+    {
+     "fr": "rien : pas besoin de compte",
+     "es": "nada: no hace falta cuenta"
+    }
+   ],
+   "ok": 1,
+   "why": {
+    "fr": "L'appli propose Google, Apple ou une adresse mail.",
+    "es": "La app ofrece Google, Apple o un correo."
+   },
+   "tip": {
+    "fr": "Regarde les boutons montrés dans l'appli.",
+    "es": "Mira los botones que salen en la app."
+   },
+   "lesson": {
+    "fr": "Pour utiliser Claude, il faut un compte. Dans l'appli, on se connecte avec un compte Google, un compte Apple ou une adresse mail.",
+    "es": "Para usar Claude hace falta una cuenta. En la app se entra con una cuenta de Google, de Apple o con un correo."
+   },
+   "again": {
+    "q": {
+     "fr": "Pour utiliser Claude, il faut…",
+     "es": "Para usar Claude hace falta…"
+    },
+    "choices": [
+     {
+      "fr": "une console de jeu",
+      "es": "una consola"
+     },
+     {
+      "fr": "une imprimante",
+      "es": "una impresora"
+     },
+     {
+      "fr": "un ticket de bus",
+      "es": "un billete de autobús"
+     },
+     {
+      "fr": "un compte",
+      "es": "una cuenta"
+     }
+    ],
+    "ok": 3,
+    "why": {
+     "fr": "On se connecte avec un compte avant de commencer.",
+     "es": "Hay que entrar con una cuenta antes de empezar."
+    }
+   }
+  },
+  {
+   "id": "ia3-2",
+   "cat": "ai",
+   "part": "ia3",
+   "q": {
+    "fr": "Claude est réservé aux personnes de…",
+    "es": "Claude es para personas de…"
+   },
+   "choices": [
+    {
+     "fr": "18 ans et plus",
+     "es": "18 años o más"
+    },
+    {
+     "fr": "6 ans et plus",
+     "es": "6 años o más"
+    },
+    {
+     "fr": "10 ans et plus",
+     "es": "10 años o más"
+    },
+    {
+     "fr": "tous les âges",
+     "es": "todas las edades"
+    }
+   ],
+   "ok": 0,
+   "why": {
+    "fr": "Claude, c'est 18 ans et plus : à ton âge, on l'utilise avec un parent.",
+    "es": "Claude es para mayores de 18: a tu edad, se usa con tu padre o tu madre."
+   },
+   "tip": {
+    "fr": "Relis le « À retenir » sous la vidéo.",
+    "es": "Vuelve a leer el «Para recordar» debajo del vídeo."
+   },
+   "lesson": {
+    "fr": "Claude demande d'avoir 18 ans. À ton âge, on l'utilise avec un parent, sur son compte. Et on ne ment jamais sur son âge pour s'inscrire.",
+    "es": "Claude pide tener 18 años. A tu edad, se usa con tu padre o tu madre, en su cuenta. Y nunca se miente sobre la edad para registrarse."
+   },
+   "again": {
+    "q": {
+     "fr": "Tu as 11 ans et tu veux essayer Claude. Tu…",
+     "es": "Tienes 11 años y quieres probar Claude. Tú…"
+    },
+    "choices": [
+     {
+      "fr": "mens sur ton âge",
+      "es": "mientes sobre tu edad"
+     },
+     {
+      "fr": "prends le compte d'un inconnu",
+      "es": "usas la cuenta de un desconocido"
+     },
+     {
+      "fr": "l'utilises avec un parent, sur son compte",
+      "es": "lo usas con tu padre o tu madre, en su cuenta"
+     },
+     {
+      "fr": "demandes le mot de passe d'un copain",
+      "es": "pides la contraseña a un amigo"
+     }
+    ],
+    "ok": 2,
+    "why": {
+     "fr": "Avant 18 ans, Claude s'utilise avec un parent.",
+     "es": "Antes de los 18, Claude se usa con tu padre o tu madre."
+    }
+   }
+  },
+  {
+   "id": "ia4-1",
+   "cat": "ai",
+   "part": "ia4",
+   "q": {
+    "fr": "Qu'est-ce qu'on ne donne jamais à une IA ?",
+    "es": "¿Qué no se le da nunca a una IA?"
+   },
+   "choices": [
+    {
+     "fr": "Une leçon à réviser",
+     "es": "Una lección para repasar"
+    },
+    {
+     "fr": "Une question sur les volcans",
+     "es": "Una pregunta sobre volcanes"
+    },
+    {
+     "fr": "Un exercice de maths",
+     "es": "Un ejercicio de mates"
+    },
+    {
+     "fr": "Ses informations personnelles",
+     "es": "Tus datos personales"
+    }
+   ],
+   "ok": 3,
+   "why": {
+    "fr": "Nom, adresse, téléphone, mots de passe : ça reste privé.",
+    "es": "Nombre, dirección, teléfono, contraseñas: eso es privado."
+   },
+   "tip": {
+    "fr": "C'est le 3e piège de la vidéo.",
+    "es": "Es la 3.ª trampa del vídeo."
+   },
+   "lesson": {
+    "fr": "Ce que tu écris à une IA part sur internet. Une leçon ou un exercice, oui ; ton adresse, ton téléphone ou tes mots de passe, jamais.",
+    "es": "Lo que escribes a una IA va a internet. Una lección o un ejercicio, sí; tu dirección, tu teléfono o tus contraseñas, nunca."
+   },
+   "again": {
+    "q": {
+     "fr": "Une IA te demande ton adresse. Tu…",
+     "es": "Una IA te pide tu dirección. Tú…"
+    },
+    "choices": [
+     {
+      "fr": "la donnes, c'est une machine",
+      "es": "se la das, es una máquina"
+     },
+     {
+      "fr": "ne la donnes pas",
+      "es": "no se la das"
+     },
+     {
+      "fr": "donnes aussi ton téléphone",
+      "es": "le das también tu teléfono"
+     },
+     {
+      "fr": "envoies une photo de toi",
+      "es": "le mandas una foto tuya"
+     }
+    ],
+    "ok": 1,
+    "why": {
+     "fr": "Ton adresse est une information personnelle : elle reste privée.",
+     "es": "Tu dirección es un dato personal: es privada."
+    }
+   }
+  },
+  {
+   "id": "ia4-2",
+   "cat": "ai",
+   "part": "ia4",
+   "q": {
+    "fr": "Pour bien réviser avec l'IA…",
+    "es": "Para estudiar bien con la IA…"
+   },
+   "choices": [
+    {
+     "fr": "elle fait mes devoirs",
+     "es": "ella hace mis deberes"
+    },
+    {
+     "fr": "je copie ses réponses",
+     "es": "copio sus respuestas"
+    },
+    {
+     "fr": "elle me pose des questions, je cherche",
+     "es": "ella me hace preguntas y yo busco"
+    },
+    {
+     "fr": "je la crois sans vérifier",
+     "es": "me la creo sin comprobar"
+    }
+   ],
+   "ok": 2,
+   "why": {
+    "fr": "L'IA t'interroge, c'est toi qui fais l'effort : c'est comme ça qu'on apprend.",
+    "es": "La IA te pregunta y tú haces el esfuerzo: así se aprende."
+   },
+   "tip": {
+    "fr": "« L'IA t'interroge, elle ne répond pas à ta place. »",
+    "es": "«La IA te pregunta, no responde por ti.»"
+   },
+   "lesson": {
+    "fr": "On apprend en faisant l'effort. La bonne règle : l'IA te pose des questions, et c'est toi qui trouves les réponses. Puis tu vérifies avec ton cours.",
+    "es": "Se aprende haciendo el esfuerzo. La buena regla: la IA te hace preguntas y tú encuentras las respuestas. Luego lo compruebas con tu libro."
+   },
+   "again": {
+    "q": {
+     "fr": "L'IA te donne une réponse pour ton cours. Tu…",
+     "es": "La IA te da una respuesta para tu lección. Tú…"
+    },
+    "choices": [
+     {
+      "fr": "vérifies avec ton cours",
+      "es": "lo compruebas con tu libro"
+     },
+     {
+      "fr": "la copies sans la lire",
+      "es": "la copias sin leerla"
+     },
+     {
+      "fr": "la crois toujours",
+      "es": "te la crees siempre"
+     },
+     {
+      "fr": "l'envoies au prof",
+      "es": "se la mandas al profe"
+     }
+    ],
+    "ok": 0,
+    "why": {
+     "fr": "L'IA peut se tromper : on vérifie toujours avec son cours.",
+     "es": "La IA puede equivocarse: siempre se comprueba con el libro."
+    }
+   }
+  },
+  {
+   "id": "ia5-1",
+   "cat": "ai",
+   "part": "ia5",
+   "q": {
+    "fr": "Pour la sauce à pizza, l'IA a conseillé d'ajouter…",
+    "es": "Para la salsa de pizza, la IA aconsejó añadir…"
+   },
+   "choices": [
+    {
+     "fr": "du fromage",
+     "es": "queso"
+    },
+    {
+     "fr": "de la tomate",
+     "es": "tomate"
+    },
+    {
+     "fr": "de la colle",
+     "es": "pegamento"
+    },
+    {
+     "fr": "du sel",
+     "es": "sal"
+    }
+   ],
+   "ok": 2,
+   "why": {
+    "fr": "De la colle ! C'est faux et dangereux : l'IA s'est trompée.",
+    "es": "¡Pegamento! Es falso y peligroso: la IA se equivocó."
+   },
+   "tip": {
+    "fr": "Un conseil vraiment pas normal…",
+    "es": "Un consejo nada normal…"
+   },
+   "lesson": {
+    "fr": "Une IA peut donner un conseil faux, même dangereux, en ayant l'air très sûre d'elle. Pour la santé ou ce qu'on mange, on demande à un adulte.",
+    "es": "Una IA puede dar un consejo falso, incluso peligroso, pareciendo muy segura. Para la salud o la comida, se pregunta a un adulto."
+   },
+   "again": {
+    "q": {
+     "fr": "Le site cité par l'IA…",
+     "es": "La web que citó la IA…"
+    },
+    "choices": [
+     {
+      "fr": "n'existait pas",
+      "es": "no existía"
+     },
+     {
+      "fr": "était un site officiel",
+      "es": "era una web oficial"
+     },
+     {
+      "fr": "était celui d'un grand chef",
+      "es": "era la de un gran cocinero"
+     },
+     {
+      "fr": "était le site de l'école",
+      "es": "era la web del colegio"
+     }
+    ],
+    "ok": 0,
+    "why": {
+     "fr": "Théo a vérifié : le site n'existe même pas.",
+     "es": "Théo lo comprobó: la web ni siquiera existe."
+    }
+   }
+  },
+  {
+   "id": "ia5-2",
+   "cat": "ai",
+   "part": "ia5",
+   "q": {
+    "fr": "Quand une IA invente une chose fausse, on appelle ça…",
+    "es": "Cuando una IA se inventa algo falso, se llama…"
+   },
+   "choices": [
+    {
+     "fr": "une mise à jour",
+     "es": "una actualización"
+    },
+    {
+     "fr": "une recharge",
+     "es": "una recarga"
+    },
+    {
+     "fr": "un bug du clavier",
+     "es": "un fallo del teclado"
+    },
+    {
+     "fr": "une hallucination",
+     "es": "una alucinación"
+    }
+   ],
+   "ok": 3,
+   "why": {
+    "fr": "On parle d'hallucination : elle donne une info fausse sans le savoir.",
+    "es": "Se llama alucinación: da información falsa sin saberlo."
+   },
+   "tip": {
+    "fr": "Un mot « sympathique » pour dire qu'elle se trompe.",
+    "es": "Una palabra «simpática» para decir que se equivoca."
+   },
+   "lesson": {
+    "fr": "Une IA ne ment pas exprès : elle ne sait pas toujours distinguer le vrai du faux. Quand elle invente, on appelle ça une hallucination.",
+    "es": "Una IA no miente a propósito: no siempre distingue lo verdadero de lo falso. Cuando se inventa algo, se llama alucinación."
+   },
+   "again": {
+    "q": {
+     "fr": "Une IA te donne un conseil bizarre. Tu…",
+     "es": "Una IA te da un consejo raro. Tú…"
+    },
+    "choices": [
+     {
+      "fr": "le suis tout de suite",
+      "es": "lo sigues enseguida"
+     },
+     {
+      "fr": "vérifies ailleurs avant de le suivre",
+      "es": "lo compruebas en otro sitio antes de seguirlo"
+     },
+     {
+      "fr": "le partages à tes amis",
+      "es": "lo compartes con tus amigos"
+     },
+     {
+      "fr": "le crois, elle sait tout",
+      "es": "te lo crees, lo sabe todo"
+     }
+    ],
+    "ok": 1,
+    "why": {
+     "fr": "Elle peut halluciner : on vérifie toujours.",
+     "es": "Puede alucinar: siempre se comprueba."
+    }
+   }
+  },
+  {
+   "id": "ia6-1",
+   "cat": "ai",
+   "part": "ia6",
+   "q": {
+    "fr": "Un deepfake, c'est…",
+    "es": "Un deepfake es…"
+   },
+   "choices": [
+    {
+     "fr": "un jeu vidéo",
+     "es": "un videojuego"
+    },
+    {
+     "fr": "une vidéo, image ou voix truquée par une IA",
+     "es": "un vídeo, imagen o voz trucados con IA"
+    },
+    {
+     "fr": "un virus",
+     "es": "un virus"
+    },
+    {
+     "fr": "un réseau social",
+     "es": "una red social"
+    }
+   ],
+   "ok": 1,
+   "why": {
+    "fr": "C'est un contenu fabriqué ou modifié par une IA pour paraître vrai.",
+    "es": "Es un contenido fabricado o modificado con IA para parecer real."
+   },
+   "tip": {
+    "fr": "On dit aussi « hypertrucage ».",
+    "es": "En francés se dice «hypertrucage»."
+   },
+   "lesson": {
+    "fr": "Un deepfake, ou hypertrucage, est une vidéo, une image ou un son fabriqué ou modifié avec une IA pour avoir l'air vrai.",
+    "es": "Un deepfake es un vídeo, una imagen o un sonido fabricado o modificado con IA para parecer real."
+   },
+   "again": {
+    "q": {
+     "fr": "Un deepfake est fait pour…",
+     "es": "Un deepfake está hecho para…"
+    },
+    "choices": [
+     {
+      "fr": "être reconnu tout de suite",
+      "es": "que se note enseguida"
+     },
+     {
+      "fr": "être en noir et blanc",
+      "es": "ser en blanco y negro"
+     },
+     {
+      "fr": "avoir l'air vrai alors qu'il est faux",
+      "es": "parecer real aunque es falso"
+     },
+     {
+      "fr": "durer très longtemps",
+      "es": "durar mucho tiempo"
+     }
+    ],
+    "ok": 2,
+    "why": {
+     "fr": "Il est fabriqué pour paraître authentique.",
+     "es": "Está fabricado para parecer auténtico."
+    }
+   }
+  },
+  {
+   "id": "ia6-2",
+   "cat": "ai",
+   "part": "ia6",
+   "q": {
+    "fr": "Avec un deepfake, quelqu'un peut…",
+    "es": "Con un deepfake, alguien puede…"
+   },
+   "choices": [
+    {
+     "fr": "se faire passer pour une autre personne",
+     "es": "hacerse pasar por otra persona"
+    },
+    {
+     "fr": "réparer un téléphone",
+     "es": "arreglar un móvil"
+    },
+    {
+     "fr": "apprendre à nager",
+     "es": "aprender a nadar"
+    },
+    {
+     "fr": "faire pousser des plantes",
+     "es": "hacer crecer plantas"
+    }
+   ],
+   "ok": 0,
+   "why": {
+    "fr": "Il peut imiter quelqu'un pour tromper ou arnaquer une autre personne.",
+    "es": "Puede imitar a alguien para engañar o estafar a otra persona."
+   },
+   "tip": {
+    "fr": "La vidéo parle d'arnaques.",
+    "es": "El vídeo habla de estafas."
+   },
+   "lesson": {
+    "fr": "Un deepfake peut faire croire à une fausse nouvelle, ou imiter quelqu'un pour arnaquer une autre personne. Dans le doute, on vérifie et on en parle à un adulte.",
+    "es": "Un deepfake puede hacer creer una noticia falsa, o imitar a alguien para estafar a otra persona. Si dudas, compruébalo y cuéntaselo a un adulto."
+   },
+   "again": {
+    "q": {
+     "fr": "Tu vois une vidéo choquante d'une personne connue. Tu…",
+     "es": "Ves un vídeo impactante de una persona famosa. Tú…"
+    },
+    "choices": [
+     {
+      "fr": "la partages tout de suite",
+      "es": "lo compartes enseguida"
+     },
+     {
+      "fr": "la crois forcément",
+      "es": "te lo crees seguro"
+     },
+     {
+      "fr": "l'envoies à toute la classe",
+      "es": "se lo mandas a toda la clase"
+     },
+     {
+      "fr": "vérifies avant de la partager",
+      "es": "lo compruebas antes de compartirlo"
+     }
+    ],
+    "ok": 3,
+    "why": {
+     "fr": "Ça peut être un deepfake : on vérifie avant de partager.",
+     "es": "Puede ser un deepfake: se comprueba antes de compartir."
+    }
+   }
+  }
+ ]
+}

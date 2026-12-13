@@ -244,7 +244,7 @@ fun ChallengeBanner(
     val tone = challengeGradeColor(grade)
     val qs = quizStringsFor(lang)
     val remaining = leftText((if (started) endMs else startMs) - now, cs)
-    val toPlay = if (started && canPlay) quiz.of(liveIdx).sumOf { it.waiting } else 0
+    val toPlay = if (started && canPlay) quiz.waitingIn(liveIdx) else 0
     val detail = when {
         lock != null -> cs.pause.replaceFirstChar { it.uppercase() }
         !started -> cs.startsOnFmt.format(shortDate(startMs, lang))
@@ -376,8 +376,10 @@ fun ChallengeScreen(
     val closeSubject = { subject = null; onQuizClosed() }
     val showLock = rememberLockDialog(lock)
     fun whenGreen(open: () -> Unit) { if (lock != null) showLock(true) else open() }
-    val weeks = quiz.of(max(0, ChallengeEngine.challengeIndexAt(now, calendar)))
-    val toPlay = if (canPlay) weeks.sumOf { it.waiting } else 0
+    val idx = max(0, ChallengeEngine.challengeIndexAt(now, calendar))
+    val weeks = quiz.of(idx)
+    val course = quiz.courseOf(idx)
+    val toPlay = if (canPlay) quiz.waitingIn(idx) else 0
 
     Column(Modifier.fillMaxSize().background(LightBg)) {
         Row(
@@ -403,7 +405,7 @@ fun ChallengeScreen(
             else { if (subject != null) closeSubject(); tab = it }
         }
         if (tab == ChallengeTab.QUIZ) {
-            QuizTab(calendar, weeks, cur, now, canPlay, lock != null, loading, lang, subject, { whenGreen { subject = it } }, onAnswer, closeSubject)
+            QuizTab(calendar, weeks, course, cur, now, canPlay, lock != null, loading, lang, subject, { whenGreen { subject = it } }, onAnswer, closeSubject)
             return@Column
         }
         Column(
@@ -422,7 +424,8 @@ fun ChallengeScreen(
                 StepsCard(cur, state.deal, initial, cs)
                 if (cur.started) {
                     ScoreCard(cur, lang, cs)
-                    TipsCard(cur, if (canPlay) weeks.sumOf { QuizRules.stillToWin(it) } else 0.0, cs, quizStringsFor(lang)) { whenGreen { tab = ChallengeTab.QUIZ } }
+                    val toWin = weeks.sumOf { QuizRules.stillToWin(it) } + (course?.let { QuizRules.stillToWin(it) } ?: 0.0)
+                    TipsCard(cur, if (canPlay) toWin else 0.0, cs, quizStringsFor(lang)) { whenGreen { tab = ChallengeTab.QUIZ } }
                     ZigzagCard(cur, state.deal, lang, cs)
                     MealsCard(cur.mealChecks, proof, lang, cs)
                     DaysCard(cur, state.deal, now, lang, cs)
@@ -606,7 +609,11 @@ private fun ScoreCard(cur: ChallengeResult, lang: Lang, cs: ChallengeStrings) {
         PartRow(Lucide.Syringe, cs.partInsulin, null, cur.insulinPts, r.insulin, { open = explainInsulin(cur, cs) })
         PartRow(Lucide.Utensils, cs.partMeals, food?.let { cs.perDayFmt.format(it) }, cur.mealsPts, r.meals, { open = explainMeals(cur, lang, cs) })
         PartRow(Lucide.Dumbbell, cs.partSport, cs.sportFmt.format(cur.sportDays, cur.sportTarget), cur.sportPts, r.sport, { open = explainSport(cur, cs) })
-        PartRow(Lucide.GraduationCap, qs.part, qs.bonus, cur.quizPts, QuizRules.MAX_BONUS, { open = explainQuiz(cur, lang, qs) }, last = true, bonus = true)
+        // The course, when there is one, comes on top of the quiz, in the same line.
+        PartRow(
+            Lucide.GraduationCap, qs.part, qs.bonus, cur.quizPts + cur.coursePts, QuizRules.MAX_BONUS + cur.courseMax,
+            { open = explainQuiz(cur, lang, qs) }, last = true, bonus = true,
+        )
     }
 }
 

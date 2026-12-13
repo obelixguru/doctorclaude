@@ -264,4 +264,114 @@ class QuizRulesTest {
         // An older memory does not say: it is the same deal, its days are kept.
         assertEquals(4, e.memoryFor(cal, mem.copy(start = null)).days.size)
     }
+
+    // ── A course ──
+
+    private val l1 = CourseLesson("l1", QuizText("a", "a"), "abcdefghijk", 200, "c")
+    private val l2 = CourseLesson("l2", QuizText("b", "b"), "ABCDEFGHIJ_", 100, "c")
+
+    /** Two videos, two questions each (right choice: 1), worth one point, in challenge [k]. */
+    private fun course(k: Int = 0, answers: Map<String, Int> = emptyMap()): QuizCourse {
+        val week = QuizRules.COURSE + k
+        val qs = listOf("l1", "l1", "l2", "l2").mapIndexed { i, part -> week(0).questions[0].copy(id = "c$i", cat = "ai", part = part) }
+        return QuizCourse(week, QuizText("IA", "IA"), 1.0, listOf(l1, l2), QuizWeek(week, qs, answers))
+    }
+
+    @Test
+    fun aCourse_opensVideoAfterVideo() {
+        val seen1 = mapOf(QuizRules.seenId("l1") to 1)
+        assertTrue(course().opens(0))
+        assertFalse(course().opens(1))
+        // Watched but not answered: the next one waits.
+        assertFalse(course(answers = seen1).opens(1))
+        assertTrue(course(answers = seen1 + mapOf("c0" to 1, "c1" to 0)).opens(1))
+        assertEquals(1, course(answers = seen1).seenCount)
+        assertEquals(listOf("c0", "c1"), course().quizOf(l1).questions.map { it.id })
+        assertFalse(course(answers = seen1 + mapOf("c0" to 1, "c1" to 1, "c2" to 1, "c3" to 1)).done)
+    }
+
+    @Test
+    fun aCourse_addsItsOwnPoint_onTopOfTheQuiz() {
+        val full = mapOf(QuizRules.seenId("l1") to 1, QuizRules.seenId("l2") to 1, "c0" to 1, "c1" to 1, "c2" to 1, "c3" to 0)
+        assertEquals(0.75, QuizRules.points(course(answers = full)), 1e-9)
+        assertEquals(0.0, QuizRules.stillToWin(course(answers = full)), 1e-9)
+        assertEquals(1.0, QuizRules.stillToWin(course()), 1e-9)
+        // Its point goes to its challenge, apart from the quiz's.
+        val book = QuizBook(deal, listOf(answered(0, 10), answered(1, 10)), listOf(course(0, full)))
+        val scores = QuizRules.scores(book)
+        assertEquals(5.0, scores.pts[0]!!, 1e-9)
+        assertEquals(0.75, scores.course[0]!!, 1e-9)
+        assertEquals(1.0, scores.courseMax[0]!!, 1e-9)
+        assertEquals(book.courseOf(0), book.courses[0])
+        assertNull(book.courseOf(1))
+        // On the score: five for the quiz, and the course above them, never more than it is worth.
+        val without = state(4, QuizScores()).first.current
+        val with = state(4, scores).first.current
+        assertTrue("${with.pct}", with.pct!! in without.pct!! + 5..without.pct!! + 6) // 5 + 0.75, rounded
+        assertEquals(0.75, with.coursePts, 1e-9)
+        assertEquals(1.0, with.courseMax, 1e-9)
+        val told = state(4, QuizScores(course = mapOf(0 to 9.0), courseMax = mapOf(0 to 1.0))).first.current
+        assertEquals(1.0, told.coursePts, 1e-9)
+        assertEquals(without.pct!! + 1, told.pct)
+        // Nothing watched, nothing answered: exactly the score without it.
+        assertEquals(without.pct, state(4, QuizRules.scores(QuizBook(deal, courses = listOf(course())))).first.current.pct)
+    }
+
+    @Test
+    fun aCourse_answeredWithoutNetwork_isCounted_thenSent() {
+        val server = QuizBook(deal, courses = listOf(course()))
+        val week = QuizRules.COURSE
+        val pending = mapOf(week to mapOf(QuizRules.seenId("l1") to 1, "c0" to 1))
+        val seen = QuizRules.withPending(server, pending)
+        assertTrue(seen.courses[0].seen(l1))
+        assertEquals(1, seen.courses[0].quiz.right)
+        assertEquals(3, seen.waitingIn(0))
+        assertEquals(pending, QuizRules.stillPending(server, pending))
+        assertTrue(QuizRules.stillPending(QuizBook(deal, courses = listOf(course(answers = pending[week]!!))), pending).isEmpty())
+    }
+
+    @Test
+    fun watchingCounts_onlyTheSecondsReallyPlayed() {
+        val t = WatchTracker()
+        assertFalse(t.tick(true, 0.2)) // the first look only says where it is
+        for (s in 1..60) t.tick(true, s + 0.2)
+        assertEquals(60, t.seconds)
+        // A jump ahead marks nothing; the playing goes on from there.
+        assertFalse(t.tick(true, 150.0))
+        t.tick(true, 151.0)
+        assertEquals(61, t.seconds)
+        // Back to a part already seen: counted once.
+        t.tick(true, 10.0)
+        for (s in 11..30) t.tick(true, s.toDouble())
+        assertEquals(61, t.seconds)
+        // Paused: nothing, even if the clock moves.
+        t.tick(false, 40.0)
+        assertFalse(t.tick(false, 41.0))
+        assertEquals(61, t.seconds)
+        // Twice as fast still counts.
+        t.tick(true, 60.0)
+        assertTrue(t.tick(true, 62.0))
+        assertEquals(63, t.seconds)
+        assertEquals(170, WatchTracker.needed(200.0))
+        assertEquals(1, WatchTracker.needed(0.0))
+    }
+
+    @Test
+    fun aPassage_countsOnlyItsOwnSeconds() {
+        val l = CourseLesson("ia1", QuizText("A", "A"), "abcdefghijk", 30, "", start = 33)
+        assertTrue(l.isPassage)
+        assertEquals(63, l.end)
+        assertEquals("abcdefghijk_33", l.key)
+        val t = WatchTracker(from = l.start, length = l.seconds)
+        // Before the passage: nothing.
+        for (s in 20..32) t.tick(true, s.toDouble())
+        assertEquals(0, t.seconds)
+        // The whole passage, and a little after: thirty seconds at most.
+        for (s in 33..70) t.tick(true, s + 0.1)
+        assertEquals(30, t.seconds)
+        assertTrue(t.seconds >= WatchTracker.needed(l.seconds.toDouble()))
+        // A whole video is not a passage.
+        assertFalse(l.copy(seconds = 0).isPassage)
+        assertEquals("abcdefghijk", l.copy(start = 0).key)
+    }
 }

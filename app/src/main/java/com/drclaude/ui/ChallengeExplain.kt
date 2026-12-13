@@ -130,8 +130,18 @@ internal fun explainSport(r: ChallengeResult, cs: ChallengeStrings) = Explain(
     listOf(ExplainLine(cs.daysNoted, "${r.sportDays}"), ExplainLine(cs.lineGoal, "${r.sportTarget}")),
 )
 
-internal fun explainQuiz(r: ChallengeResult, lang: Lang, qs: QuizStrings) =
-    Explain(Lucide.GraduationCap, qs.part, "${quizPointsText(r.quizPts, lang)} / ${QuizRules.MAX_BONUS.toInt()} pts", QuizInk, qs.rule)
+internal fun explainQuiz(r: ChallengeResult, lang: Lang, qs: QuizStrings): Explain {
+    val most = QuizRules.MAX_BONUS + r.courseMax
+    val cs = courseStringsFor(lang)
+    return Explain(
+        Lucide.GraduationCap, qs.part, "${quizPointsText(r.quizPts + r.coursePts, lang)} / ${quizPointsText(most, lang)} pts", QuizInk, qs.rule,
+        // With a course, what each brought.
+        if (r.courseMax <= 0.0) emptyList() else listOf(
+            ExplainLine(cs.scoreSchool, "${quizPointsText(r.quizPts, lang)} / ${QuizRules.MAX_BONUS.toInt()}"),
+            ExplainLine(cs.title, "${quizPointsText(r.coursePts, lang)} / ${quizPointsText(r.courseMax, lang)}"),
+        ),
+    )
+}
 
 /** "+5 questions", what a green day opens. */
 internal fun greenGain(qs: QuizStrings): String = "+" + qs.questionsFmt.format(QuizRules.PER_GREEN_DAY)

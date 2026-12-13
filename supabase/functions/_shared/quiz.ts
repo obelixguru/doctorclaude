@@ -11,6 +11,10 @@
 // who missed it, and ONE second question on the same idea. Right the second time, the point is won all the same.
 //
 // This is school, not treatment: a question about insulin, a glucose value or a dose is refused in code.
+//
+// A challenge can also carry a COURSE, outside the school programme: short videos, each followed by its own
+// questions, written by hand and kept in the database like the bank. The questions of a video are taken only
+// once the phone has said that the video was watched.
 
 /** The second language of a region, where its schools teach one. */
 export type RegionalCat = "basque" | "catalan" | "galician" | "valencian";
@@ -37,7 +41,10 @@ export function quizMix(regional?: RegionalCat | null): QuizMix {
 export const GREEN_PER_DAY = 5;
 /** The extra questions of week n are kept, and answered, as week GREEN + n. */
 export const GREEN = 1000;
-export const isGreen = (week: number) => week >= GREEN;
+/** The course of challenge k is kept, and answered, as week COURSE + k. Never a week of questions. */
+export const COURSE = 2000;
+export const isGreen = (week: number) => week >= GREEN && week < COURSE;
+export const isCourse = (week: number) => week >= COURSE;
 export const plainWeek = (week: number) => isGreen(week) ? week - GREEN : week;
 /** One question of each subject a day; the two languages of the region share theirs. */
 export function greenMix(regional?: RegionalCat | null): QuizMix {
@@ -384,4 +391,44 @@ export function mergeAnswers(pack: QuizPack, known: Record<string, number>, sent
     if (q.again && Object.hasOwn(out, q.id) && out[q.id] !== q.ok) take(secondId(q.id));
   }
   return out;
+}
+
+// ── A course ──────────────────────────────────────────────────────────────────────────────────────
+
+/** One video of a course. `video` is the YouTube id; `seconds`, how long it lasts. */
+/** One video of a course, or its passage from `start`, `seconds` long (0: the whole video). */
+export interface CourseLesson { id: string; title: Both; video: string; seconds: number; start?: number; channel?: string; about?: Both }
+/** A question of a course, tied to the video that opens it. */
+export interface CourseQuestion extends Again, Partial<Help> { id: string; cat: "ai"; part: string }
+/** What one row of mechabetics_quiz holds for a course. `points`: everything right, on top of the quiz's. */
+export interface CoursePack { id: string; kind: "course"; title: Both; points: number; lessons: CourseLesson[]; questions: CourseQuestion[] }
+
+/** A watched video is answered as this "question", with 1. */
+export const seenId = (lesson: string) => `seen/${lesson}`;
+
+/** The challenge a course belongs to. */
+export const courseChallenge = (week: number) => week - COURSE;
+
+/** A pack that reads as a course: at least one video with a YouTube id, questions tied to its videos only. */
+export function isCoursePack(raw: unknown): raw is CoursePack {
+  const p = raw as CoursePack | null;
+  if (!p || p.kind !== "course" || !Array.isArray(p.lessons) || !Array.isArray(p.questions)) return false;
+  const ids = new Set(p.lessons.map((l) => l?.id));
+  const whole = (n: unknown) => n === undefined || (Number.isInteger(n) && (n as number) >= 0);
+  return p.lessons.length > 0 &&
+    p.lessons.every((l) => typeof l?.id === "string" && /^[A-Za-z0-9_-]{11}$/.test(l?.video ?? "") && whole(l.start) && whole(l.seconds)) &&
+    p.questions.every((q) => typeof q?.id === "string" && ids.has(q.part) && Array.isArray(q.choices) && Number.isInteger(q.ok));
+}
+
+/** The answers on record plus the new ones: the videos watched first, then the questions of a watched video
+ *  only, with the same rules as a week (the first answer counts, one second question for who missed). */
+export function mergeCourse(pack: CoursePack, known: Record<string, number>, sent: unknown): Record<string, number> {
+  const out = { ...known };
+  const add = (sent && typeof sent === "object" ? sent : {}) as Record<string, unknown>;
+  for (const l of pack.lessons) {
+    const k = seenId(l.id);
+    if (!Object.hasOwn(out, k) && add[k] === 1) out[k] = 1;
+  }
+  const open = pack.questions.filter((q) => out[seenId(q.part)] === 1) as unknown as QuizQuestion[];
+  return mergeAnswers({ id: pack.id, questions: open }, out, sent);
 }

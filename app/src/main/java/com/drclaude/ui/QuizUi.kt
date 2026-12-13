@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.drclaude.data.ChallengeCalendar
 import com.drclaude.data.ChallengeEngine
 import com.drclaude.data.ChallengeResult
+import com.drclaude.data.QuizCourse
 import com.drclaude.data.QuizQuestion
 import com.drclaude.data.QuizRules
 import com.drclaude.data.QuizWeek
@@ -106,6 +107,8 @@ internal fun QuizTab(
     cal: ChallengeCalendar,
     /** The quizzes of the challenge running now, the newest first. */
     weeks: List<QuizWeek>,
+    /** Its course, if it has one (CourseUi.kt). */
+    course: QuizCourse?,
     /** Their challenge, for its green days. */
     challenge: ChallengeResult?,
     now: Long,
@@ -130,6 +133,21 @@ internal fun QuizTab(
     }
     var greenRule by remember { mutableStateOf(false) }
     if (greenRule) ExplainDialog(explainGreenDay(challenge, qs)) { greenRule = false }
+    // A video of the course, "course/<lesson>", or its questions, "course/<lesson>/quiz".
+    if (course != null && open != null && open.startsWith("$COURSE_PART/")) {
+        val parts = open.split('/')
+        val i = course.lessons.indexOfFirst { it.id == parts.getOrNull(1) }
+        if (i >= 0) {
+            BackHandler(onBack = onClosed)
+            val lesson = course.lessons[i]
+            val questions = course.quizOf(lesson)
+            key(open) {
+                if (parts.getOrNull(2) == "quiz" && questions.questions.isNotEmpty()) QuizSubject(questions, canPlay, lang, qs, onAnswer, onClosed)
+                else CourseLessonPage(course, i, canPlay, lang, qs, onAnswer) { onOpen("$COURSE_PART/${lesson.id}/quiz") }
+            }
+            return
+        }
+    }
     if (subject != null && subject.questions.isNotEmpty()) {
         BackHandler(onBack = onClosed)
         key(open) { QuizSubject(subject, canPlay, lang, qs, onAnswer, onClosed) }
@@ -147,6 +165,8 @@ internal fun QuizTab(
         val allDone = weeks.any { it.week == current } && weeks.all { it.waiting == 0 }
         val nextDay = if (allDone) SimpleDateFormat("EEEE d MMM", localeOf(lang)).format(Date(nextMs)) else null
         if (weeks.isNotEmpty()) BonusCard(weeks.sumOf { QuizRules.points(it) }, left, nextDay, lang, qs)
+        // Outside the school programme, and with points of its own.
+        if (course != null) CourseCard(course, canPlay, locked, lang, qs, onOpen)
         if (weeks.none { it.week == current }) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator(color = QuizColor)
@@ -317,6 +337,7 @@ private fun subjectIcon(cat: String): ImageVector = when (cat) {
     "galician" -> Lucide.Shell
     "basque" -> Lucide.Mountain
     GREEN_PART -> Lucide.CalendarCheck
+    "ai" -> Lucide.Bot
     else -> Lucide.GraduationCap
 }
 
@@ -381,7 +402,7 @@ private fun QuestionTrack(w: QuizWeek, currentId: String? = null) {
 }
 
 @Composable
-private fun BigButton(text: String, color: Color, icon: ImageVector? = null, onClick: () -> Unit) {
+internal fun BigButton(text: String, color: Color, icon: ImageVector? = null, onClick: () -> Unit) {
     Button(
         onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = color), shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -394,7 +415,7 @@ private fun BigButton(text: String, color: Color, icon: ImageVector? = null, onC
 // ── Playing ────────────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun QuizSubject(week: QuizWeek, canPlay: Boolean, lang: Lang, qs: QuizStrings, onAnswer: (Int, String, Int) -> Unit, onEnd: () -> Unit) {
+internal fun QuizSubject(week: QuizWeek, canPlay: Boolean, lang: Lang, qs: QuizStrings, onAnswer: (Int, String, Int) -> Unit, onEnd: () -> Unit) {
     // A subject already finished when it is opened is read again; one being played ends on its score.
     val reading = rememberSaveable { !canPlay || week.done }
     if (reading) QuizReview(week, lang, qs, onEnd) else QuizPlayer(week, lang, qs, onAnswer, onEnd)

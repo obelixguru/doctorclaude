@@ -243,6 +243,9 @@ data class ChallengeResult(
     val partial: Boolean = false,
     /** The points of the quizzes of these two weeks, already in [pct]. */
     val quizPts: Double = 0.0,
+    /** The points of its course, already in [pct], and the most the course can bring (0 = no course). */
+    val coursePts: Double = 0.0,
+    val courseMax: Double = 0.0,
     /** What it won, once finished. */
     val rewardEur: Int = 0,
 ) {
@@ -602,8 +605,14 @@ object ChallengeEngine {
     // ── One challenge ──────────────────────────────────────────────────────────────────────────
 
     /** Score a challenge from its days (null = future, or unknown) against the zigzag yardstick. */
-    fun aggregate(index: Int, now: Long, cal: ChallengeCalendar, days: List<ChallengeDay?>, ref: ChallengeRef, quizPts: Double = 0.0): ChallengeResult {
-        val bonus = quizPts.coerceIn(0.0, QuizRules.MAX_BONUS)
+    fun aggregate(
+        index: Int, now: Long, cal: ChallengeCalendar, days: List<ChallengeDay?>, ref: ChallengeRef, quizPts: Double = 0.0,
+        coursePts: Double = 0.0, courseMax: Double = 0.0,
+    ): ChallengeResult {
+        val quizBonus = quizPts.coerceIn(0.0, QuizRules.MAX_BONUS)
+        val courseCap = courseMax.coerceIn(0.0, QuizRules.MAX_BONUS)
+        val courseBonus = coursePts.coerceIn(0.0, courseCap)
+        val bonus = quizBonus + courseBonus
         val rules = RULES
         val start = challengeStartMs(index, cal)
         val end = challengeEndMs(index, cal)
@@ -636,7 +645,8 @@ object ChallengeEngine {
         // anything could be noted. A score starts with the first meal (or meal time) to note.
         val pct: Int? = if (meals != null || insulin != null) {
             s += rules.sport * sportScore; w += rules.sport
-            // The quiz can only add: an unplayed one leaves its 5 points out, a wrong answer costs nothing.
+            // The quiz can only add: an unplayed one leaves its 5 points out, a wrong answer costs nothing. So does
+            // a course, on top.
             (s / w * rules.total + bonus).roundToInt().coerceIn(0, 100)
         } else null
         // A day that has begun but could not be read counts as partial (past days only).
@@ -647,7 +657,8 @@ object ChallengeEngine {
             days = scored, ref = ref, mealsAvg = meals, insulinAvg = insulin,
             hyperPct = hyper, hypoPct = hypo, severePct = severe, zigzagScore = zig,
             sportDays = sportDays, sportExpected = sportExpected, sportScore = sportScore,
-            pct = pct, grade = pct?.let { ChallengeGrade.of(it) }, partial = partial, quizPts = bonus,
+            pct = pct, grade = pct?.let { ChallengeGrade.of(it) }, partial = partial, quizPts = quizBonus,
+            coursePts = courseBonus, courseMax = courseCap,
         )
     }
 
@@ -723,7 +734,8 @@ object ChallengeEngine {
             if (r.pct != null) r else null
         }
 
-        val current = aggregate(curIdx, now, cal, daysOf(curIdx), ref, quiz.pts[curIdx] ?: 0.0)
+        fun scored(k: Int) = aggregate(k, now, cal, daysOf(k), ref, quiz.pts[k] ?: 0.0, quiz.course[k] ?: 0.0, quiz.courseMax[k] ?: 0.0)
+        val current = scored(curIdx)
         fun paid(r: ChallengeResult): ChallengeResult = r.copy(rewardEur = if (r.finished) deal.rewardOf(r.grade) else 0)
 
         // Finished challenges: frozen past the grace, live before it (a late entry still counts).
@@ -731,7 +743,7 @@ object ChallengeEngine {
         for (k in curIdx - 1 downTo 0) {
             val fz = finals[k]
             if (fz != null) { finished.add(paid(frozenResult(fz, cal, ref))); continue }
-            val r = aggregate(k, now, cal, daysOf(k), ref, quiz.pts[k] ?: 0.0)
+            val r = scored(k)
             // An amount announced on this phone is never taken back.
             val a = announced[k]
             val shown = paid(

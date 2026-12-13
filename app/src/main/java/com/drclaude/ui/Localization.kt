@@ -1597,7 +1597,7 @@ private val QuizStringsFr = QuizStrings(
     greenDays = "Journées vertes",
     greenRule = "Finis une journée en vert dans le calendrier : le lendemain, 5 questions de plus pour rattraper des points.",
     pausedTitle = "QUIZ EN PAUSE",
-    cats = mapOf("math" to "Maths", "science" to "Sciences", "world" to "Histoire-géo", "spanish" to "Espagnol", "basque" to "Basque", "catalan" to "Catalan", "galician" to "Galicien", "valencian" to "Valencien", "english" to "Anglais"),
+    cats = mapOf("math" to "Maths", "science" to "Sciences", "world" to "Histoire-géo", "spanish" to "Espagnol", "basque" to "Basque", "catalan" to "Catalan", "galician" to "Galicien", "valencian" to "Valencien", "english" to "Anglais", "ai" to "Cours IA"),
 )
 
 private val QuizStringsEs = QuizStrings(
@@ -1640,10 +1640,82 @@ private val QuizStringsEs = QuizStrings(
     greenDays = "Días verdes",
     greenRule = "Termina un día en verde en el calendario: al día siguiente, 5 preguntas más para recuperar puntos.",
     pausedTitle = "QUIZ EN PAUSA",
-    cats = mapOf("math" to "Mates", "science" to "Ciencias", "world" to "Historia y geo", "spanish" to "Lengua", "basque" to "Euskera", "catalan" to "Catalán", "galician" to "Gallego", "valencian" to "Valenciano", "english" to "Inglés"),
+    cats = mapOf("math" to "Mates", "science" to "Ciencias", "world" to "Historia y geo", "spanish" to "Lengua", "basque" to "Euskera", "catalan" to "Catalán", "galician" to "Gallego", "valencian" to "Valenciano", "english" to "Inglés", "ai" to "Curso IA"),
 )
 
 fun quizStringsFor(lang: Lang): QuizStrings = if (lang == Lang.ES) QuizStringsEs else QuizStringsFr
+
+/** The course of the quiz tab (ui/CourseUi.kt). Own holder, like the others. "Fmt" strings go through format. */
+data class CourseStrings(
+    val title: String,
+    val seenFmt: String,
+    val lessonFmt: String,
+    val minFmt: String,
+    val secFmt: String,
+    val watchedFmt: String,
+    val seen: String,
+    val watchFirst: String,
+    val quizFmt: String,
+    val review: String,
+    val lockedLesson: String,
+    val recap: String,
+    val openYoutube: String,
+    val playerError: String,
+    val ruleFmt: String,
+    val touchForSolutions: String,
+    val notSeen: String,
+    val videos: String,
+    val rightAnswers: String,
+    val scoreSchool: String,
+)
+
+private val CourseStringsFr = CourseStrings(
+    title = "Cours IA",
+    seenFmt = "%d vidéos vues sur %d",
+    lessonFmt = "Vidéo %d sur %d",
+    minFmt = "%d min",
+    secFmt = "%d s",
+    watchedFmt = "Regardé %s sur %s",
+    seen = "Vidéo vue",
+    watchFirst = "Regarde d'abord la vidéo",
+    quizFmt = "Faire le quiz · %s",
+    review = "Revoir mes réponses",
+    lockedLesson = "Finis la vidéo d'avant",
+    recap = "À retenir",
+    openYoutube = "Ouvrir dans YouTube",
+    playerError = "La vidéo ne s'ouvre pas ici. Regarde-la en entier dans YouTube, puis reviens : le quiz s'ouvrira.",
+    ruleFmt = "Regarde chaque vidéo jusqu'au bout : son quiz s'ouvre. Tout bon = +%s, en plus du quiz. Une erreur ne coûte rien.",
+    touchForSolutions = "Touche une vidéo pour la voir, et ses solutions.",
+    notSeen = "Pas encore vue",
+    videos = "Vidéos vues",
+    rightAnswers = "Bonnes réponses",
+    scoreSchool = "Quiz d'école",
+)
+
+private val CourseStringsEs = CourseStrings(
+    title = "Curso IA",
+    seenFmt = "%d vídeos vistos de %d",
+    lessonFmt = "Vídeo %d de %d",
+    minFmt = "%d min",
+    secFmt = "%d s",
+    watchedFmt = "Visto %s de %s",
+    seen = "Vídeo visto",
+    watchFirst = "Mira primero el vídeo",
+    quizFmt = "Hacer el quiz · %s",
+    review = "Repasar mis respuestas",
+    lockedLesson = "Termina el vídeo anterior",
+    recap = "Para recordar",
+    openYoutube = "Abrir en YouTube",
+    playerError = "El vídeo no se abre aquí. Míralo entero en YouTube y vuelve: el quiz se abrirá.",
+    ruleFmt = "Mira cada vídeo hasta el final: se abre su quiz. Todo bien = +%s, además del quiz. Un fallo no resta nada.",
+    touchForSolutions = "Toca un vídeo para verlo, con sus soluciones.",
+    notSeen = "Aún sin ver",
+    videos = "Vídeos vistos",
+    rightAnswers = "Aciertos",
+    scoreSchool = "Quiz del cole",
+)
+
+fun courseStringsFor(lang: Lang): CourseStrings = if (lang == Lang.ES) CourseStringsEs else CourseStringsFr
 
 
 /** In-app update texts (ui/UpdateUi.kt). Own holder: [Strings] is at the dex invoke-range ceiling.
