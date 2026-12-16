@@ -1,54 +1,73 @@
 package com.drclaude.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.drclaude.ai.AnalysisService
 import com.drclaude.data.GlucoseReading
 import com.drclaude.ui.theme.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,6 +85,61 @@ private val MealMarker = Color(0xFFDC2626)
 /** How close a tap must land to count as hitting a marker. In DP so the target is a finger's width
  *  on every screen density. */
 private val TAP_SLOP_DP = 24.dp
+
+/** How long a still finger rests on the curve before the reading line appears. A sideways slide shows
+ *  it at once; this is for the finger that just presses. Short enough to feel immediate, long enough
+ *  that a quick tap on a marker stays a tap. */
+private const val HOLD_TO_READ_MS = 280L
+
+/** The line stays this long once the finger lifts, so the value that was under the fingertip can
+ *  still be read. A tap on the chart puts it away sooner. */
+private const val READ_LINGER_MS = 1600L
+
+// What the first moments of a touch turn out to be.
+private const val TOUCH_TAP = 0
+private const val TOUCH_READ = 1
+private const val TOUCH_NOT_OURS = 2
+
+/** A finger reading the curve, trading-chart style: where it is, whether it is still down, and
+ *  whether the line and its card are showing (they linger a moment after the finger lifts). */
+@Stable
+private class CurveReader {
+    var x by mutableFloatStateOf(0f)
+    var held by mutableStateOf(false)
+    var shown by mutableStateOf(false)
+    /** Counts the lifts, so each one restarts the linger timer. */
+    var lifts by mutableIntStateOf(0)
+}
+
+/** The chart's frame in pixels: the time each x stands for, and where a time or a value sits. The
+ *  same insets as the drawing, so the line, the dot and the card land on the curve. */
+private data class PlotFrame(
+    val w: Float, val h: Float,
+    val left: Float, val right: Float, val top: Float, val bottom: Float,
+    val t0: Long, val span: Long, val minV: Float, val maxV: Float,
+) {
+    private val plotW get() = (w - left - right).coerceAtLeast(1f)
+    private val plotH get() = (h - top - bottom).coerceAtLeast(1f)
+    val baseline get() = top + plotH
+    fun xOf(t: Long) = left + (t - t0).toFloat() / span.toFloat() * plotW
+    fun yOf(v: Float) = top + (maxV - v.coerceIn(minV, maxV)) / (maxV - minV).coerceAtLeast(1f) * plotH
+    fun timeAt(x: Float) = t0 + (((x - left) / plotW).coerceIn(0f, 1f) * span).toLong()
+}
+
+/** Index of the reading closest in time to [t]. [ts] is sorted ascending and not empty. The line
+ *  snaps to a REAL reading — the minute the sensor spoke and what it said — never to a value
+ *  made up between two of them. On a tie, the earlier one. */
+internal fun nearestReadingIndex(ts: LongArray, t: Long): Int {
+    var lo = 0
+    var hi = ts.size - 1
+    if (t <= ts[lo]) return lo
+    if (t >= ts[hi]) return hi
+    while (hi - lo > 1) {
+        val mid = (lo + hi) ushr 1
+        if (ts[mid] <= t) lo = mid else hi = mid
+    }
+    return if (t - ts[lo] <= ts[hi] - t) lo else hi
+}
 
 /** Events close in time are grouped so a meal + a dose logged together (≈ same minute) show as one
  *  concentric marker instead of one hiding the other. */
@@ -120,8 +194,9 @@ fun buildGraphEvents(
  * gradient under the curve, and a line COLOURED BY ZONE — green inside 70–180, orange near the edges,
  * red in hypo/hyper. Meal (red) and insulin (green) events are drawn as solid dots ON the curve at
  * their time; a meal + dose logged together render as a concentric marker (a dot inside a ring) so
- * both stay visible. Tapping a marker shows a closeable preview over the chart. Shared by dashboard
- * + history.
+ * both stay visible. Tapping a marker shows a closeable preview over the chart. Sliding a finger
+ * across the chart (or resting it there) draws a reading line on the nearest reading, with a card
+ * that gives its exact time and value. Shared by dashboard + history.
  */
 @Composable
 fun GlucoseGraph(
@@ -186,41 +261,119 @@ fun GlucoseGraph(
     var badgeSize by remember { mutableStateOf(IntSize.Zero) }
     val selected = selectedTs?.let { ts -> clusters.firstOrNull { it.ts == ts } }
 
+    // THE READING LINE. The reading times as an array, for the binary search that snaps the line.
+    val tsArr = remember(pts) { LongArray(pts.size) { pts[it].timestampMs } }
+    val frame = PlotFrame(
+        canvasSize.width.toFloat(), canvasSize.height.toFloat(),
+        leftPad, rightPad, topPad, bottomPad, t0, span, minV, maxV,
+    )
+    val reader = remember { CurveReader() }
+    val haptic = LocalHapticFeedback.current
+    // Read only in the drawing and in the card's layer, so a slide redraws the chart without
+    // recomposing it.
+    val readAlpha = animateFloatAsState(
+        targetValue = if (reader.shown) 1f else 0f,
+        animationSpec = tween(if (reader.shown) 120 else 260),
+        label = "curveReader",
+    )
+    LaunchedEffect(reader.lifts) {
+        if (reader.lifts == 0) return@LaunchedEffect
+        delay(READ_LINGER_MS)
+        if (!reader.held) reader.shown = false
+    }
+
+    // The tap, as it was — read through rememberUpdatedState, so the gesture below is never
+    // restarted. Keyed on the data, it was cancelled by every new reading, every minute: a slide
+    // along the curve would have been cut short under the finger.
+    // The tap target is sized in DP, not raw pixels. It used to be 44 px, which on a 3x screen is
+    // under 15 dp — well below the ~44 dp a finger needs — so most taps aimed at a dot missed it and
+    // fell through to "open the whole history".
+    val slopPx = with(LocalDensity.current) { TAP_SLOP_DP.toPx() }
+    val onTap by rememberUpdatedState<(Offset, Boolean) -> Unit> { off, putReaderAway ->
+        val cluster = if (canvasSize.width == 0 || clusters.isEmpty()) null else {
+            clusters
+                .map {
+                    val ex = frame.xOf(it.ts)
+                    val ey = frame.yOf(valueAt(it.ts))
+                    it to hypot((off.x - ex).toDouble(), (off.y - ey).toDouble())
+                }
+                .filter { it.second <= slopPx }
+                .minByOrNull { it.second }
+                ?.first
+        }
+        when {
+            // TAPPING A MARKER SHOWS IT, IT DOES NOT OPEN IT. A single identified record used to
+            // jump straight into its editor, so a finger landing on a dot while reading the curve
+            // threw the user into a form they never asked for — and the preview that says WHAT the
+            // dot is never appeared. Look first, then decide: the badge itself is the door to the editor.
+            cluster != null -> selectedTs = cluster.ts
+            selected != null -> selectedTs = null
+            // A tap while the reading line still shows only puts it away: it is not a request to
+            // leave for the history.
+            putReaderAway -> Unit
+            else -> onBackgroundClick()
+        }
+    }
+
     Box(modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(clusters, t0, span, canvasSize, maxV, minV) {
-                    // The tap target is sized in DP, not raw pixels. It used to be 44 px, which on a
-                    // 3x screen is under 15 dp — well below the ~44 dp a finger needs — so most taps
-                    // aimed at a dot missed it and fell through to "open the whole history".
-                    val slopPx = TAP_SLOP_DP.toPx()
-                    detectTapGestures { off ->
-                        val cand = if (canvasSize.width == 0 || clusters.isEmpty()) null else {
-                            val w = canvasSize.width.toFloat()
-                            val hh = canvasSize.height.toFloat()
-                            val plotW = (w - leftPad - rightPad).coerceAtLeast(1f)
-                            val plotH = (hh - topPad - bottomPad).coerceAtLeast(1f)
-                            clusters
-                                .map {
-                                    val ex = leftPad + (it.ts - t0).toFloat() / span * plotW
-                                    val ey = topPad + (maxV - valueAt(it.ts).coerceIn(minV, maxV)) / rangeV * plotH
-                                    Triple(it, Offset(ex, ey), hypot((off.x - ex).toDouble(), (off.y - ey).toDouble()))
+                // A slide that starts near the edge of the screen reads the curve instead of
+                // going back a screen.
+                .systemGestureExclusion()
+                .pointerInput(Unit) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val id = down.id
+                        var at = down.position
+                        // A tap, a sideways slide, a scroll of the page (left to the page), or —
+                        // when the wait runs out (null) — a finger resting on the curve.
+                        val start: Int? = withTimeoutOrNull(HOLD_TO_READ_MS) {
+                            var r = -1
+                            while (r < 0) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == id }
+                                if (ch == null || ch.isConsumed) { r = TOUCH_NOT_OURS; continue }
+                                at = ch.position
+                                val d = ch.position - down.position
+                                r = when {
+                                    !ch.pressed -> { ch.consume(); TOUCH_TAP }
+                                    abs(d.x) > touchSlop && abs(d.x) >= abs(d.y) -> { ch.consume(); TOUCH_READ }
+                                    abs(d.y) > touchSlop -> TOUCH_NOT_OURS
+                                    else -> -1
                                 }
-                                .filter { it.third <= slopPx }
-                                .minByOrNull { it.third }
+                            }
+                            r
                         }
-                        val cluster = cand?.first
-                        when {
-                            // TAPPING A MARKER SHOWS IT, IT DOES NOT OPEN IT. A single identified
-                            // record used to jump straight into its editor, so a finger landing on a
-                            // dot while reading the curve threw the user into a form they never
-                            // asked for — and the preview that says WHAT the dot is never appeared.
-                            // Look first, then decide: the badge itself is the door to the editor.
-                            cluster != null -> selectedTs = cluster.ts
-                            selected != null -> selectedTs = null
-                            else -> onBackgroundClick()
+                        when (start) {
+                            TOUCH_TAP -> {
+                                val wasShown = reader.shown
+                                reader.shown = false
+                                onTap(at, wasShown)
+                            }
+                            TOUCH_NOT_OURS -> Unit
+                            else -> {
+                                // Read the curve until the finger lifts. Every move is consumed, so
+                                // the page does not scroll under a finger that drifts up or down.
+                                selectedTs = null
+                                reader.x = at.x
+                                reader.held = true
+                                reader.shown = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                try {
+                                    while (true) {
+                                        val ch = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: break
+                                        ch.consume()
+                                        if (!ch.pressed) break
+                                        reader.x = ch.position.x
+                                    }
+                                } finally {
+                                    reader.held = false
+                                    reader.lifts++
+                                }
+                            }
                         }
                     }
                 }
@@ -233,6 +386,14 @@ fun GlucoseGraph(
 
             fun yOf(v: Float) = topPad + (maxV - v.coerceIn(minV, maxV)) / rangeV * plotH
             fun xOf(t: Long) = leftPad + (t - t0).toFloat() / span.toFloat() * plotW
+
+            // The reading under the finger, if the line shows. Everything after it on the curve is
+            // dimmed, so "where I am" reads at a glance.
+            val ra = readAlpha.value
+            val readIdx = if (ra > 0.01f) {
+                nearestReadingIndex(tsArr, t0 + (((reader.x - leftPad) / plotW).coerceIn(0f, 1f) * span).toLong())
+            } else -1
+            val readTs = if (readIdx >= 0) pts[readIdx].timestampMs else Long.MAX_VALUE
 
             val y70 = yOf(70f)
             val y180 = yOf(180f)
@@ -301,7 +462,7 @@ fun GlucoseGraph(
                         val a = pts[k]; val b = pts[k + 1]
                         val segColor = colorFor((a.valueMgDl + b.valueMgDl) / 2)
                         drawLine(
-                            segColor,
+                            if (a.timestampMs >= readTs) segColor.copy(alpha = 1f - 0.65f * ra) else segColor,
                             Offset(xOf(a.timestampMs), yOf(a.valueMgDl.toFloat())),
                             Offset(xOf(b.timestampMs), yOf(b.valueMgDl.toFloat())),
                             strokeWidth = 3.5f, cap = StrokeCap.Round
@@ -334,6 +495,27 @@ fun GlucoseGraph(
 
             val last = pts.last()
             drawCircle(colorFor(last.valueMgDl), 5.5f, Offset(xOf(last.timestampMs), yOf(last.valueMgDl.toFloat())))
+
+            // The reading line: a dashed vertical through the whole plot at the reading's minute, a
+            // fainter guide across to the value axis, and a ringed dot on the curve in its zone colour.
+            if (readIdx >= 0) {
+                val r = pts[readIdx]
+                val rx = xOf(r.timestampMs)
+                val ry = yOf(r.valueMgDl.toFloat())
+                val zone = colorFor(r.valueMgDl)
+                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 7f))
+                drawLine(
+                    InkPrimary.copy(alpha = 0.55f * ra), Offset(rx, topPad), Offset(rx, baselineY),
+                    strokeWidth = 2f, pathEffect = dash,
+                )
+                drawLine(
+                    zone.copy(alpha = 0.5f * ra), Offset(leftPad, ry), Offset(rx, ry),
+                    strokeWidth = 1.5f, pathEffect = dash,
+                )
+                drawCircle(zone.copy(alpha = 0.18f * ra), 22f, Offset(rx, ry))
+                drawCircle(Color.White.copy(alpha = ra), 10f, Offset(rx, ry))
+                drawCircle(zone.copy(alpha = ra), 7f, Offset(rx, ry))
+            }
         }
 
         // Tap preview over the chart (closeable). Lists every event in the tapped cluster, so a
@@ -420,6 +602,93 @@ fun GlucoseGraph(
                     }
                 }
             }
+        }
+
+        if (canvasSize.width > 0) CurveReadout(reader, readAlpha, pts, tsArr, frame)
+    }
+}
+
+/**
+ * The card that rides the reading line: the exact minute of the reading and its value, in the zone
+ * colour. Dark on the white chart, so it never passes for one of the white marker badges. It sits at
+ * the top, where the hand that slides does not reach, beside the line rather than across it, so the
+ * dot and the curve that leads to it stay in sight. A plain box, not a Surface: it must not catch the
+ * touches meant for the chart.
+ */
+@Composable
+private fun CurveReadout(
+    reader: CurveReader,
+    alpha: State<Float>,
+    pts: List<GlucoseReading>,
+    ts: LongArray,
+    frame: PlotFrame,
+) {
+    // Composed only while it shows: hidden, it would still be recomposed by every slide.
+    val on by remember { derivedStateOf { alpha.value > 0.01f } }
+    if (!on) return
+    // Recomposes when the line moves to ANOTHER reading, not on every pixel of the slide.
+    val idx by remember(ts, frame) { derivedStateOf { nearestReadingIndex(ts, frame.timeAt(reader.x)) } }
+    val r = pts.getOrNull(idx) ?: return
+
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("dd/MM", Locale.getDefault()) }
+    val dayFmt = remember { SimpleDateFormat("yyyyMMdd", Locale.getDefault()) }
+    val at = Date(r.timestampMs)
+    // The date only when the minute alone could mislead: a reading from another day, or a chart
+    // spanning several days.
+    val date = if (frame.span > 30L * 3600_000 || dayFmt.format(at) != dayFmt.format(Date())) dateFmt.format(at) else null
+    // The lighter tone of each zone: the darker red is too dim on the dark card.
+    val zone = statusOf(r.valueMgDl).strong
+
+    // Figures of one width, so the card does not twitch as the minutes go by under the finger.
+    val tnum = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = Modifier
+            .offset {
+                val x = frame.xOf(r.timestampMs)
+                val y = frame.yOf(r.valueMgDl.toFloat())
+                val cw = cardSize.width.toFloat()
+                val gap = 8.dp.toPx()
+                // Beside the line, over the dimmed part that follows it; on the other side once
+                // there is no room left before the right edge.
+                val after = x + gap
+                val cx = (if (after + cw <= frame.w) after else x - gap - cw)
+                    .coerceIn(0f, (frame.w - cw).coerceAtLeast(0f))
+                // A chart too narrow for the card beside the line: it may sit over the line, then
+                // never over the dot.
+                val overLine = x >= cx && x <= cx + cw
+                val cy = if (overLine && y < cardSize.height + 16f) {
+                    (frame.baseline - cardSize.height - 6f).coerceAtLeast(0f)
+                } else 0f
+                IntOffset(cx.roundToInt(), cy.roundToInt())
+            }
+            .onSizeChanged { cardSize = it }
+            .graphicsLayer { this.alpha = alpha.value }
+            .shadow(6.dp, shape)
+            .background(InkPrimary, shape)
+            .widthIn(min = 92.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lucide.Clock, contentDescription = null, tint = InkDim, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                timeFmt.format(at), color = Color.White, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, style = tnum,
+            )
+            if (date != null) {
+                Text("  $date", color = InkDim, fontSize = 11.sp, style = tnum)
+            }
+        }
+        Row {
+            Text(
+                r.valueMgDl.toString(), color = zone, fontSize = 24.sp, fontWeight = FontWeight.Black,
+                style = tnum, modifier = Modifier.alignByBaseline(),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("mg/dL", color = InkDim, fontSize = 11.sp, modifier = Modifier.alignByBaseline())
         }
     }
 }
