@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -354,6 +355,9 @@ private fun VideoPlayer(
     AndroidView(
         factory = { c ->
             WebView(c).apply {
+                // Compose would add it as WRAP_CONTENT, and a WebView of that height lays its page out 0 px
+                // high: YouTube's player, at height 100 %, was there but invisible, a black box.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
