@@ -154,6 +154,8 @@ object QuizCodec {
 
     /** Only an id of YouTube's own shape ever reaches the player. */
     private val VIDEO = Regex("^[A-Za-z0-9_-]{11}$")
+    /** A passage longer than this is not one: the pack is wrong, its whole seconds are used instead. */
+    private const val MAX_PASSAGE = 600.0
 
     private fun course(c: JSONObject): QuizCourse? {
         val week = c.optInt("week", -1)
@@ -163,10 +165,19 @@ object QuizCodec {
             val video = l.optString("video")
             val title = text(l.optJSONObject("title"))
             if (id.isBlank() || !VIDEO.matches(video) || title == null) null
-            else CourseLesson(
-                id, title, video, l.optInt("seconds", 0).coerceAtLeast(0), l.optString("channel"), text(l.optJSONObject("about")),
-                start = l.optInt("start", 0).coerceAtLeast(0),
-            )
+            else {
+                val seconds = l.optInt("seconds", 0).coerceAtLeast(0)
+                val start = l.optInt("start", 0).coerceAtLeast(0)
+                // The exact cut, when given and sound; else the whole seconds.
+                val from = l.optDouble("from", Double.NaN)
+                val to = l.optDouble("to", Double.NaN)
+                val exact = seconds > 0 && from.isFinite() && to.isFinite() && from >= 0 && to - from in 1.0..MAX_PASSAGE
+                CourseLesson(
+                    id, title, video, seconds, l.optString("channel"), text(l.optJSONObject("about")), start,
+                    from = if (exact) from else start.toDouble(),
+                    to = if (exact) to else (start + seconds).toDouble(),
+                )
+            }
         }.distinctBy { it.id }
         if (lessons.isEmpty()) return null
         val ids = lessons.mapTo(HashSet()) { it.id }

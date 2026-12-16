@@ -360,9 +360,9 @@ class QuizRulesTest {
     fun aPassage_countsOnlyItsOwnSeconds() {
         val l = CourseLesson("ia1", QuizText("A", "A"), "abcdefghijk", 30, "", start = 33)
         assertTrue(l.isPassage)
-        assertEquals(63, l.end)
+        assertEquals(63.0, l.end, 0.0)
         assertEquals("abcdefghijk_33", l.key)
-        val t = WatchTracker(from = l.start, length = l.seconds)
+        val t = WatchTracker(from = l.from, length = l.seconds)
         // Before the passage: nothing.
         for (s in 20..32) t.tick(true, s.toDouble())
         assertEquals(0, t.seconds)
@@ -373,5 +373,24 @@ class QuizRulesTest {
         // A whole video is not a passage.
         assertFalse(l.copy(seconds = 0).isPassage)
         assertEquals("abcdefghijk", l.copy(start = 0).key)
+    }
+
+    @Test
+    fun anExactPassage_countsFromItsTenthOfASecond() {
+        // Cut between two sentences: from 32.8 s to 70.7 s, 38 whole seconds shown.
+        val l = CourseLesson("ia1", QuizText("A", "A"), "abcdefghijk", 38, "", start = 33, from = 32.8, to = 70.7)
+        assertEquals(70.7, l.end, 1e-9)
+        assertEquals(37.9, l.length, 1e-9)
+        assertEquals("abcdefghijk_33", l.key)
+        val t = WatchTracker(from = l.from, length = kotlin.math.ceil(l.length).toInt())
+        // Played from its first tenth to its last: every second of it.
+        var at = 32.8
+        while (at <= 70.7) { t.tick(true, at); at += 0.2 }
+        assertEquals(38, t.seconds)
+        assertTrue(t.seconds >= WatchTracker.needed(l.length))
+        // Before it: nothing.
+        val before = WatchTracker(from = l.from, length = 38)
+        for (s in 20..32) before.tick(true, s.toDouble())
+        assertEquals(0, before.seconds)
     }
 }

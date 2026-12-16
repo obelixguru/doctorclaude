@@ -1,10 +1,7 @@
 package com.drclaude.ui
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -15,6 +12,9 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -184,6 +185,19 @@ private fun LessonRow(
 
 // ── One video ──────────────────────────────────────────────────────────────────────────────────
 
+/** Where the player is, as its page tells it. */
+private enum class Phase { LOADING, READY, PLAYING, BUFFERING, PAUSED, DONE }
+
+/** YouTube's states (-1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued); the page says 0 at the
+ *  passage's end too. */
+private fun phaseOf(state: Int, started: Boolean): Phase = when (state) {
+    1 -> Phase.PLAYING
+    3 -> Phase.BUFFERING
+    0 -> Phase.DONE
+    2 -> if (started) Phase.PAUSED else Phase.READY
+    else -> Phase.READY
+}
+
 @Composable
 internal fun CourseLessonPage(
     course: QuizCourse, index: Int, canPlay: Boolean, lang: Lang, qs: QuizStrings,
@@ -197,29 +211,25 @@ internal fun CourseLessonPage(
     val seen = course.seen(l)
     val counting = canPlay && !seen
     // A passage counts its own seconds only; the whole video goes by what the player says it lasts.
-    val tracker = remember(l.key) { WatchTracker(watch.bits(l.key), l.start, l.seconds) }
+    val tracker = remember(l.key) { WatchTracker(watch.bits(l.key), l.from, kotlin.math.ceil(l.length).toInt()) }
     var watched by remember(l.key) { mutableIntStateOf(tracker.seconds) }
-    var duration by remember(l.key) { mutableDoubleStateOf(l.seconds.toDouble()) }
+    var duration by remember(l.key) { mutableDoubleStateOf(l.length) }
     var failed by remember(l.key) { mutableStateOf(false) }
-    var position by remember(l.key) { mutableDoubleStateOf(l.start.toDouble()) }
+    // Back where it stopped, inside the passage; from its beginning once it has been watched.
+    val start = remember(l.key) {
+        val at = if (seen) l.from else maxOf(l.from, watch.position(l.key).toDouble())
+        if (l.isPassage && at >= l.end - 3) l.from else at
+    }
+    var position by remember(l.key) { mutableDoubleStateOf(start) }
+    var phase by remember(l.key) { mutableStateOf(Phase.LOADING) }
+    var started by remember(l.key) { mutableStateOf(false) }
+    var reload by remember(l.key) { mutableIntStateOf(0) }
+    val player = remember(l.key) { PlayerHandle() }
     val need = WatchTracker.needed(duration)
     val markSeen by rememberUpdatedState { onAnswer(course.week, QuizRules.seenId(l.id), 1) }
 
-    // Back from YouTube, when the player could not show the video here: the time away stands for the watching.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, l.key, counting) {
-        fun back() {
-            val from = watch.away(l.key) ?: return
-            watch.setAway(l.key, null)
-            if (counting && System.currentTimeMillis() - from >= need * 1000L) markSeen()
-        }
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) back() }
-        lifecycle.addObserver(observer)
-        back()
-        onDispose {
-            lifecycle.removeObserver(observer)
-            watch.keep(l.key, tracker.bits, position.toInt())
-        }
+    DisposableEffect(l.key) {
+        onDispose { watch.keep(l.key, tracker.bits, position.toInt()) }
     }
     LaunchedEffect(watched, need, counting) { if (counting && watched >= need) markSeen() }
 
@@ -233,48 +243,50 @@ internal fun CourseLessonPage(
             val meta = listOfNotNull(l.channel.takeIf { it.isNotBlank() }, length(l.seconds, cs)).joinToString(" · ")
             if (meta.isNotBlank()) Text(meta, color = InkMuted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-            // Back where it stopped, inside the passage; from its beginning once it has been watched.
-            val start = remember(l.key) {
-                val at = if (seen) l.start else maxOf(l.start, watch.position(l.key))
-                if (l.isPassage && at >= l.end - 3) l.start else at
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
+                key(reload) {
+                    VideoPlayer(
+                        l.video, start, l.from, l.end, player,
+                        onTick = { state, at, total ->
+                            if (!l.isPassage && total > 0) duration = total
+                            position = at
+                            if (state == 1) started = true
+                            phase = phaseOf(state, started)
+                            if (counting && tracker.tick(state == 1, at)) {
+                                watched = tracker.seconds
+                                if (watched % 10 == 0) watch.keep(l.key, tracker.bits, at.toInt())
+                            }
+                        },
+                        onError = { failed = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                VideoCover(phase, failed, onPlay = { player.play() }, onPause = { player.pause() })
             }
-            VideoPlayer(
-                l.video, start, l.start, l.end,
-                onTick = { playing, at, total ->
-                    if (!l.isPassage && total > 0) duration = total
-                    position = at
-                    if (counting && tracker.tick(playing, at)) {
-                        watched = tracker.seconds
-                        if (watched % 10 == 0) watch.keep(l.key, tracker.bits, at.toInt())
-                    }
+            // The passage, from its first second to its last: touched or dragged, the video goes there.
+            val span = if (l.isPassage) l.length else duration
+            SeekBar(
+                at = (position - l.from).coerceIn(0.0, maxOf(span, 0.0)), length = span, enabled = !failed && phase != Phase.LOADING,
+                onSeek = { t ->
+                    position = l.from + t
+                    player.seek(l.from + t)
                 },
-                onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
             )
         }
         if (canPlay) {
             if (seen) Pill(cs.seen, SeenColor, solid = true, icon = Lucide.CircleCheck)
-            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(TrackGrey)) {
-                    val frac = (watched.toFloat() / need).coerceIn(0f, 1f)
-                    if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(QuizColor))
-                }
-                Text(cs.watchedFmt.format(clock(minOf(watched, need)), clock(need)), color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
-            }
+            else Text(cs.watchedFmt.format(clock(minOf(watched, need)), clock(need)), color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         if (failed) {
             Text(cs.playerError, color = InkPrimary, fontSize = 14.sp, lineHeight = 19.sp)
             OutlinedButton(
-                onClick = {
-                    watch.setAway(l.key, System.currentTimeMillis())
-                    openOnYoutube(ctx, l.video, l.start)
-                },
+                onClick = { failed = false; phase = Phase.LOADING; started = false; reload++ },
                 shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
-                Icon(Lucide.ExternalLink, null, tint = InkPrimary, modifier = Modifier.size(17.dp))
+                Icon(Lucide.Again, null, tint = InkPrimary, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(cs.openYoutube, color = InkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(cs.retry, color = InkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
         // What to keep in mind: once it is watched, as a reminder before the questions.
@@ -309,27 +321,110 @@ internal fun CourseLessonPage(
     }
 }
 
-private fun openOnYoutube(ctx: Context, video: String, start: Int) {
-    val url = "https://www.youtube.com/watch?v=$video" + if (start > 0) "&t=${start}s" else ""
-    try {
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
+/**
+ * Over the video, always: every touch lands here and never reaches YouTube's player, so nothing in it can be
+ * opened (no channel, no other video, no YouTube). A touch plays or pauses; our own button says which.
+ */
+@Composable
+private fun VideoCover(phase: Phase, failed: Boolean, onPlay: () -> Unit, onPause: () -> Unit) {
+    val ready = !failed && phase != Phase.LOADING
+    Box(
+        Modifier.fillMaxSize().pointerInput(phase, failed) {
+            detectTapGestures {
+                if (!ready) return@detectTapGestures
+                if (phase == Phase.PLAYING || phase == Phase.BUFFERING) onPause() else onPlay()
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            failed -> Unit
+            phase == Phase.LOADING || phase == Phase.BUFFERING ->
+                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            phase != Phase.PLAYING -> Box(
+                Modifier.size(64.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (phase == Phase.DONE) Lucide.Replay else Lucide.Play, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+        }
+    }
+}
+
+/** The purple bar under the video: where it is in the passage, and the place to touch or drag to move in it. */
+@Composable
+private fun SeekBar(at: Double, length: Double, enabled: Boolean, onSeek: (Double) -> Unit) {
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val frac = drag ?: if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f
+    val seekNow by rememberUpdatedState(onSeek)
+    val len by rememberUpdatedState(length)
+    Column {
+        Box(
+            Modifier.fillMaxWidth().height(30.dp).pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                fun at(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    drag = at(down.position.x)
+                    do {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (c.pressed) { drag = at(c.position.x); c.consume() }
+                    } while (c.pressed)
+                    drag?.let { if (len > 0) seekNow(it * len) }
+                    drag = null
+                }
+            },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(TrackGrey)) {
+                if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(QuizColor))
+            }
+            // The knob, centred on the place.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val knob = if (drag != null) 18.dp else 14.dp
+                Box(
+                    Modifier.offset(x = (maxWidth - knob) * frac).size(knob)
+                        .background(if (enabled) QuizColor else TrackGrey, CircleShape),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            // Rounded, as the lesson's own "38 s": a passage of 37.9 s reads 0:38 at both ends of the bar.
+            Text(clock(kotlin.math.round(frac * length).toInt()), color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+            Spacer(Modifier.weight(1f))
+            if (length > 0) Text(clock(kotlin.math.round(length).toInt()), color = InkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
     }
 }
 
 // ── The player ─────────────────────────────────────────────────────────────────────────────────
 
+/** What the app asks of the page: play, pause, go to a second of the video. */
+private class PlayerHandle {
+    var view: WebView? = null
+    fun play() = run("play()")
+    fun pause() = run("pause()")
+    fun seek(to: Double) = run("seek(${"%.2f".format(java.util.Locale.US, to)})")
+    private fun run(js: String) { view?.evaluateJavascript(js, null) }
+}
+
 /**
- * YouTube's own embedded player, in a WebView: the page around it only tells the app, every second, whether it
- * plays and where. The page is given the app's address as origin, which YouTube asks of players in apps. Nothing
- * else is reachable from it: a link that would leave the page goes nowhere. With a passage ([from] to [end]) the
- * player stops at its end, starts again from its beginning, and is brought back into it when moved outside.
+ * YouTube's own embedded player, in a WebView, without its controls: the app draws its own (VideoCover, SeekBar)
+ * and drives the player through its API. The page tells the app, five times a second, what it does and where.
+ * [from] and [end] are to the tenth of a second: the page looks twenty times a second, and stops the video
+ * within a twentieth of a second of [end].
+ * No touch ever reaches it (VideoCover is above it, and the view itself drops them), and a link that would leave
+ * the page goes nowhere. The page is given the app's address as origin, which YouTube asks of players in apps.
+ * With a passage ([from] to [end]) the page stops the video on its last second, and moves it back inside if it
+ * ever finds it outside.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 private fun VideoPlayer(
-    video: String, start: Int, from: Int, end: Int,
-    onTick: (playing: Boolean, at: Double, total: Double) -> Unit, onError: () -> Unit, modifier: Modifier,
+    video: String, start: Double, from: Double, end: Double, handle: PlayerHandle,
+    onTick: (state: Int, at: Double, total: Double) -> Unit, onError: () -> Unit, modifier: Modifier,
 ) {
     val tick by rememberUpdatedState(onTick)
     val error by rememberUpdatedState(onError)
@@ -359,22 +454,29 @@ private fun VideoPlayer(
                 // high: YouTube's player, at height 100 %, was there but invisible, a black box.
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.BLACK)
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isLongClickable = false
+                setOnTouchListener { _, _ -> true }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.setSupportMultipleWindows(false)
+                settings.javaScriptCanOpenWindowsAutomatically = false
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame
                 }
-                addJavascriptInterface(PlayerBridge(this, { playing, at, total -> heard = true; tick(playing, at, total) }, { heard = true; error() }), "Player")
+                addJavascriptInterface(PlayerBridge(this, { state, at, total -> heard = true; tick(state, at, total) }, { heard = true; error() }), "Player")
                 val origin = "https://${c.packageName}"
                 loadDataWithBaseURL(origin, playerPage(video, start, from, end, origin), "text/html", "utf-8", null)
                 view = this
+                handle.view = this
             }
         },
-        onRelease = { it.stopLoading(); it.destroy() },
+        onRelease = { if (handle.view === it) handle.view = null; it.stopLoading(); it.destroy() },
         modifier = modifier,
     )
 }
@@ -382,12 +484,12 @@ private fun VideoPlayer(
 /** Called from the page, off the main thread: numbers only, handed over on the main thread. */
 private class PlayerBridge(
     private val view: WebView,
-    private val onTick: (Boolean, Double, Double) -> Unit,
+    private val onTick: (Int, Double, Double) -> Unit,
     private val onError: () -> Unit,
 ) {
     @JavascriptInterface
     fun tick(state: Int, at: Double, total: Double) {
-        if (at.isFinite() && total.isFinite()) view.post { onTick(state == 1, at, total) }
+        if (at.isFinite() && total.isFinite()) view.post { onTick(state, at, total) }
     }
 
     @JavascriptInterface
@@ -397,37 +499,52 @@ private class PlayerBridge(
 }
 
 /** [video] is checked against YouTube's id shape when the course is read (QuizCodec), never trusted raw.
- *  [end] 0: the whole video. */
-private fun playerPage(video: String, start: Int, from: Int, end: Int, origin: String): String {
-    val s = from.coerceAtLeast(0)
-    val e = if (end > s) end else 0
-    val passage = if (e > 0) ",end:$e" else ""
+ *  [end] 0: the whole video. Until the video first plays, and once the passage is over, the page shows the
+ *  video's picture rather than the player, which would show YouTube's title, links and suggestions. */
+private fun playerPage(video: String, start: Double, from: Double, end: Double, origin: String): String {
+    val s = from.coerceAtLeast(0.0)
+    val e = if (end > s) end else 0.0
     return """
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;top:0;left:0;width:100%;height:100%}</style>
-</head><body><div id="p"></div><script>
-var p=null,S=$s,E=$e;
-function again(){if(p&&p.cueVideoById)p.cueVideoById(E>0?{videoId:'$video',startSeconds:S,endSeconds:E}:{videoId:'$video',startSeconds:S})}
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#p,#c{position:absolute;top:0;left:0;width:100%;height:100%;border:0;pointer-events:none}
+#c{background:#000 url(https://i.ytimg.com/vi/$video/hqdefault.jpg) center/cover no-repeat}
+#c.off{display:none}</style>
+</head><body><div id="p"></div><div id="c"></div><script>
+var p=null,S=$s,E=$e,done=false,n=0,c=document.getElementById('c');
+function state(){return p&&p.getPlayerState?p.getPlayerState():-1}
+function now(){return p&&p.getCurrentTime?(p.getCurrentTime()||0):0}
+function tell(){
+  var st=state();
+  if(st===1)c.className='off';else if(done)c.className='';
+  Player.tick(done?0:st,done&&E>0?E:now(),p&&p.getDuration?(p.getDuration()||0):0);
+}
 function onYouTubeIframeAPIReady(){
   p=new YT.Player('p',{width:'100%',height:'100%',videoId:'$video',
-    playerVars:{playsinline:1,rel:0,fs:0,iv_load_policy:3,start:${start.coerceAtLeast(0)}$passage,origin:'$origin'},
-    events:{onError:function(e){Player.error(e.data||0)},onStateChange:function(e){if(e.data===0)again()}}});
+    playerVars:{controls:0,disablekb:1,playsinline:1,rel:0,fs:0,iv_load_policy:3,start:${start.coerceAtLeast(0.0).toInt()},origin:'$origin'},
+    events:{onReady:tell,onError:function(e){Player.error(e.data||0)},onStateChange:function(e){if(e.data===0)done=true;tell()}}});
   setInterval(function(){
     if(!p||!p.getPlayerState)return;
-    var st=p.getPlayerState(),t=p.getCurrentTime()||0;
-    if(st===1&&(t<S-1||(E>0&&t>E+1))){p.seekTo(S,true);return}
-    Player.tick(st,t,p.getDuration()||0);
-  },1000);
+    var st=state(),t=now();
+    if(st===1&&E>0&&t>=E-0.05){p.pauseVideo();done=true;tell();return}
+    if(st===1&&(t<S-0.3||(E>0&&t>E+0.5))){p.seekTo(S,true);return}
+    if(++n%4===0)tell();
+  },50);
+}
+function play(){
+  if(!p||!p.playVideo)return;
+  if(done||(E>0&&now()>=E-0.3)){done=false;p.seekTo(S,true)}
+  p.playVideo();
 }
 function pause(){if(p&&p.pauseVideo)p.pauseVideo()}
+function seek(x){if(!p||!p.seekTo)return;done=false;p.seekTo(x,true);tell()}
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
 """.trimIndent()
 }
 
 // ── What this phone remembers of the videos ───────────────────────────────────────────────────────
 
-/** The seconds played of each video, where it stopped, and when it was opened in YouTube instead. Only video ids
- *  and numbers: nothing about anyone. */
+/** The seconds played of each video and where it stopped. Only video ids and numbers: nothing about anyone. */
 private class CourseWatch(ctx: Context) {
     private val prefs = ctx.applicationContext.getSharedPreferences("course_watch", Context.MODE_PRIVATE)
 
@@ -441,11 +558,5 @@ private class CourseWatch(ctx: Context) {
             .putString("b_$video", Base64.encodeToString(bits.toByteArray(), Base64.NO_WRAP))
             .putInt("p_$video", maxOf(0, position - 3))
             .apply()
-    }
-
-    fun away(video: String): Long? = prefs.getLong("a_$video", 0L).takeIf { it > 0 }
-
-    fun setAway(video: String, at: Long?) {
-        prefs.edit().apply { if (at == null) remove("a_$video") else putLong("a_$video", at) }.apply()
     }
 }

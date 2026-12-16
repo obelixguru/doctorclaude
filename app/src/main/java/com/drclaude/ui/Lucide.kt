@@ -366,11 +366,14 @@ internal object Lucide {
         "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
         "M10 8L16 12L10 16Z",
     )
-    val ExternalLink by outline(
-        "external-link",
-        "M15 3h6v6",
-        "M10 14 21 3",
-        "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+    val Play by outline(
+        "play",
+        "M6 3L20 12L6 21Z",
+    )
+    val Replay by outline(
+        "rotate-ccw",
+        "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+        "M3 3v5h5",
     )
     val Phone by outline(
         "phone",

@@ -395,9 +395,12 @@ export function mergeAnswers(pack: QuizPack, known: Record<string, number>, sent
 
 // ── A course ──────────────────────────────────────────────────────────────────────────────────────
 
-/** One video of a course. `video` is the YouTube id; `seconds`, how long it lasts. */
-/** One video of a course, or its passage from `start`, `seconds` long (0: the whole video). */
-export interface CourseLesson { id: string; title: Both; video: string; seconds: number; start?: number; channel?: string; about?: Both }
+/** One video of a course, or its passage from `start`, `seconds` long (0: the whole video), in whole seconds.
+ *  `from` and `to`, optional, are the same passage to the tenth of a second (cut between two sentences): the
+ *  app plays from `from` to `to` when they are there, and goes by `start` and `seconds` otherwise. */
+export interface CourseLesson {
+  id: string; title: Both; video: string; seconds: number; start?: number; from?: number; to?: number; channel?: string; about?: Both;
+}
 /** A question of a course, tied to the video that opens it. */
 export interface CourseQuestion extends Again, Partial<Help> { id: string; cat: "ai"; part: string }
 /** What one row of mechabetics_quiz holds for a course. `points`: everything right, on top of the quiz's. */

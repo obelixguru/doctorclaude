@@ -11,7 +11,9 @@
    "id": "ia1",
    "video": "hDgX2je_ll4",
    "start": 33,
-   "seconds": 30,
+   "seconds": 38,
+   "from": 32.8,
+   "to": 70.7,
    "channel": "Maître Lucas",
    "title": {
     "fr": "C'est quoi l'IA ?",
@@ -26,7 +28,9 @@
    "id": "ia2",
    "video": "UHCDJRQHvqg",
    "start": 36,
-   "seconds": 30,
+   "seconds": 32,
+   "from": 36.3,
+   "to": 68.35,
    "channel": "Les Niouzz (RTBF)",
    "title": {
     "fr": "Comment ChatGPT répond",
@@ -41,7 +45,9 @@
    "id": "ia3",
    "video": "D0w_KCltMV4",
    "start": 0,
-   "seconds": 28,
+   "seconds": 26,
+   "from": 0.0,
+   "to": 26.3,
    "channel": "TutoZilla",
    "title": {
     "fr": "Se connecter à Claude",
@@ -57,6 +63,8 @@
    "video": "UNHVmgvvzxs",
    "start": 201,
    "seconds": 25,
+   "from": 201.0,
+   "to": 225.55,
    "channel": "Le Récap Express",
    "title": {
     "fr": "Réviser avec l'IA",
@@ -71,7 +79,9 @@
    "id": "ia5",
    "video": "5UvLW5AaTS0",
    "start": 42,
-   "seconds": 30,
+   "seconds": 28,
+   "from": 42.07,
+   "to": 69.6,
    "channel": "TFO Jeunesse",
    "title": {
     "fr": "L'IA peut se tromper",
@@ -86,7 +96,9 @@
    "id": "ia6",
    "video": "2qZPyGZrdj4",
    "start": 30,
-   "seconds": 30,
+   "seconds": 31,
+   "from": 30.15,
+   "to": 61.05,
    "channel": "TFO Jeunesse",
    "title": {
     "fr": "Les deepfakes",

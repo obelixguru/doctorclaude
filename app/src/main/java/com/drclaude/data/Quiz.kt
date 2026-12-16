@@ -89,11 +89,17 @@ data class CourseLesson(
     val about: QuizText? = null,
     /** Where the lesson begins in the video, in seconds. */
     val start: Int = 0,
+    /** The same two places to the tenth of a second, when the pack gives them (`from`, `to`): a passage that
+     *  begins and stops between two sentences, never in the middle of a word. */
+    val from: Double = start.toDouble(),
+    val to: Double = (start + seconds).toDouble(),
 ) {
     /** A passage of the video, not all of it. */
     val isPassage: Boolean get() = seconds > 0
     /** Where the passage stops in the video; 0 for the whole video. */
-    val end: Int get() = if (isPassage) start + seconds else 0
+    val end: Double get() = if (isPassage) to else 0.0
+    /** How long the passage lasts, to the tenth of a second; 0 for the whole video. */
+    val length: Double get() = if (isPassage) to - from else 0.0
     /** What this phone keeps its watching under: the same video may give two passages. */
     val key: String get() = if (start > 0) "${video}_$start" else video
 }
@@ -161,7 +167,7 @@ data class QuizScores(
  * speed: jumping ahead marks nothing, and a part seen twice counts once. With a passage ([from], [length] seconds)
  * only the seconds inside it count, bit 0 being its first second. Pure, so that it can be tested.
  */
-class WatchTracker(val bits: java.util.BitSet = java.util.BitSet(), private val from: Int = 0, private val length: Int = 0) {
+class WatchTracker(val bits: java.util.BitSet = java.util.BitSet(), private val from: Double = 0.0, private val length: Int = 0) {
     private var last = -1.0
 
     /** One look at the player, about every second; [at] is where the video is. True when a second was added. */
