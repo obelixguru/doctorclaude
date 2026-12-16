@@ -511,7 +511,9 @@ class AnalysisService(private val context: Context) {
         }
 
     /** Loads the full saved history (readings over N days + past AI analyses) for the history screen. */
-    suspend fun history(patientId: String?, days: Int = 14, lang: String = "fr"): HistoryResult =
+    /** [analyses]: true = every past analysis of the window (the history screen), false = none (the
+     *  callers that only want the readings, doses and meals). */
+    suspend fun history(patientId: String?, days: Int = 14, lang: String = "fr", analyses: Boolean = false): HistoryResult =
         withContext(Dispatchers.IO) {
             if (patientId.isNullOrBlank()) return@withContext HistoryResult(emptyList(), emptyList(), emptyList(), failed = true)
             try {
@@ -519,6 +521,7 @@ class AnalysisService(private val context: Context) {
                     put("subject", sha256Hex(patientId))
                     put("days", days)
                     put("lang", lang) // ANALYSES tab follows the current language (bilingual prefetch stores both)
+                    put("analyses", analyses)
                 }
                 val req = Request.Builder()
                     .url("$FUNCTIONS_BASE/mechabetics-history")

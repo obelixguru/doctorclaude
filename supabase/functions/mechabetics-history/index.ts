@@ -80,10 +80,20 @@ Deno.serve(async (req: Request) => {
     // Only the CURRENT language's analyses (plus legacy rows with no lang) — the bilingual prefetch
     // stores both an FR and an ES copy of each report, so without this filter the ANALYSES tab would
     // show whichever was written last (often the ES prefetch) even when the user is in French.
-    const { data: logs } = await db.from("mechabetics_coach_log")
-      .select("ts, message, glucose_at_time, spoken").eq("subject", subject)
-      .or(`lang.eq.${lang},lang.is.null`)
-      .order("ts", { ascending: false }).limit(40);
+    // `analyses: true` (the history screen) = every analysis of the window. The 40 most recent were
+    // about two days, at some twenty analyses a day, so the tab's day filter offered two days out of
+    // fourteen. `analyses: false` (the challenge, the insulin screen) = none: they never show them.
+    // No flag (older apps) = the 40 most recent, as before.
+    const wantAll = body.analyses === true;
+    const { data: logs } = body.analyses === false ? { data: [] } : await (wantAll
+      ? db.from("mechabetics_coach_log")
+        .select("ts, message, glucose_at_time, spoken").eq("subject", subject)
+        .or(`lang.eq.${lang},lang.is.null`).gte("ts", since)
+        .order("ts", { ascending: false }).limit(300)
+      : db.from("mechabetics_coach_log")
+        .select("ts, message, glucose_at_time, spoken").eq("subject", subject)
+        .or(`lang.eq.${lang},lang.is.null`)
+        .order("ts", { ascending: false }).limit(40));
     // `spoken` travels so the ANALYSES tab can mark which reports the AI read ALOUD (badge VOIX) —
     // the silent prefetches look identical on screen but nobody ever heard them.
     const analyses = (logs ?? []).map((l: any) => ({

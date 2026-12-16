@@ -1054,6 +1054,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onBack = { showAllHistory = false },
                             initialTab = historyInitialTab,
+                            challengeStartMs = challengeState?.current?.takeIf { it.started }?.startMs,
+                            challengeNumber = challengeState?.current?.takeIf { it.started }?.let { it.index + 1 },
                             onEventClick = { e ->
                                 showAllHistory = false
                                 if (e.insulin) { openDoseId = e.id; tab = Tab.INSULIN }

@@ -33,10 +33,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
 import com.drclaude.ai.AnalysisService
+import com.drclaude.data.AuditDose
+import com.drclaude.data.AuditFood
+import com.drclaude.data.FortnightAuditor
 import com.drclaude.data.GlucoseAlert
 import com.drclaude.data.GlucoseReading
 import com.drclaude.data.cleanGlucoseSeries
+import com.drclaude.data.isBasalInsulin
 import com.drclaude.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -72,6 +78,10 @@ fun HistoryScreen(
     initialTab: Int = 0,
     /** Tapping a marker on the curve opens THAT meal / dose, exactly as on the home graph. */
     onEventClick: (GraphEvent) -> Unit = {},
+    /** The running challenge (start, and its number from 1), when this person has one: the
+     *  fortnight audit then covers it. Null: the last 14 days. */
+    challengeStartMs: Long? = null,
+    challengeNumber: Int? = null,
 ) {
     val s = LocalStrings.current
     val keyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
@@ -88,16 +98,19 @@ fun HistoryScreen(
     var serverReadings by remember(patientId) { mutableStateOf<List<GlucoseReading>>(emptyList()) }
     var analyses by remember(patientId) { mutableStateOf<List<AnalysisService.PastAnalysis>>(emptyList()) }
     var events by remember(patientId) { mutableStateOf<List<GraphEvent>>(emptyList()) }
+    var doses by remember(patientId) { mutableStateOf<List<AnalysisService.InsulinDose>>(emptyList()) }
+    var meals by remember(patientId) { mutableStateOf<List<AnalysisService.RecentMeal>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     LaunchedEffect(patientId, refreshKey, lang) {
         loading = true
-        val r = ai.history(patientId, 14, lang.code.lowercase())
+        val r = ai.history(patientId, 14, lang.code.lowercase(), analyses = true)
         // Still guarded, but now it can only ever hold THIS patient's own earlier answer: a flaky
         // refresh must not blank a good curve, while a patient switch always starts from empty.
         if (r.readings.isNotEmpty()) serverReadings = r.readings
         analyses = r.analyses
         events = buildGraphEvents(r.insulin, r.meals)
+        if (!r.failed) { doses = r.insulin; meals = r.meals }
         loading = false
     }
     // MERGE the server's stored history WITH the live in-memory readings, then clean (dedupe to 5 min,
@@ -107,6 +120,37 @@ fun HistoryScreen(
     // home graph keeps the 26 h default) so the day chips/graph show every stored day, not just
     // today + yesterday — the server returns up to 14 days via ai.history(patientId, 14).
     val allData = cleanGlucoseSeries(serverReadings + history, 14L * 24 * 60 * 60 * 1000)
+
+    // THE FORTNIGHT AUDIT (ANALYSES tab): the running challenge once it has five days, else the last
+    // 14 days. Computed here from the rows already loaded — no extra request, no model.
+    val auditText = remember(lang) { AuditText(lang == Lang.ES) }
+    val auditDayFmt = remember { SimpleDateFormat("dd/MM", Locale.getDefault()) }
+    val auditWindow = remember(challengeStartMs, challengeNumber, serverReadings, auditText) {
+        val nowMs = System.currentTimeMillis()
+        val dayMs = 24 * 3_600_000L
+        if (challengeStartMs != null && challengeNumber != null && nowMs - challengeStartMs >= 5 * dayMs) {
+            Triple(challengeStartMs, nowMs, auditText.windowChallenge(challengeNumber, auditDayFmt.format(Date(challengeStartMs))))
+        } else Triple(nowMs - 14 * dayMs, nowMs, auditText.windowRolling(14))
+    }
+    val audit = remember(serverReadings, doses, meals, auditWindow) {
+        if (serverReadings.isEmpty()) null else {
+            // The server lists at most 200 doses and 100 meals: a full list may have lost its oldest
+            // days, and a meal whose dose fell off the list would read as "no insulin".
+            val from = maxOf(
+                auditWindow.first,
+                if (doses.size >= 200) doses.minOf { it.ts } else Long.MIN_VALUE,
+                if (meals.size >= 100) meals.minOf { it.ts } else Long.MIN_VALUE,
+            )
+            val nowMs = auditWindow.second
+            FortnightAuditor.audit(
+                readings = cleanGlucoseSeries(serverReadings + history, 15L * 24 * 3_600_000L),
+                doses = doses.map { AuditDose(it.ts, it.units, it.kind == "basal" || isBasalInsulin(it.name)) },
+                food = meals.filter { !it.planned || it.ts <= nowMs }.filter { it.ts >= from }.map { AuditFood(it.ts, it.carbsG) },
+                fromMs = auditWindow.first,
+                toMs = nowMs,
+            )
+        }
+    }
 
     // Signal-loss state must match the HOME screen exactly, so it's driven by the SAME live-feed
     // freshness (lastUpdateMs = the live reading's time), NOT the stored server history — the server
@@ -243,12 +287,17 @@ fun HistoryScreen(
                         HistSubTab(av.voiceBadge, onDay(spokenAll).size, sub == 1) { sub = 1 }
                     }
                     DayFilterRow(subDays, effDay, { aDay = it }, chipFmt, keyFmt, s)
-                    if (shownList.isEmpty()) HistEmpty(s.historyEmpty)
+                    // The fortnight audit heads the written analyses: the one card to read first.
+                    val showAudit = sub == 0 && audit != null
+                    if (shownList.isEmpty() && !showAudit) HistEmpty(s.historyEmpty)
                     else LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 12.dp)
-                    ) { items(shownList, key = { "a" + it.ts }) { a -> AnalysisHistoryCard(a) } }
+                    ) {
+                        if (showAudit) item(key = "audit") { AuditCard(audit!!, auditWindow.third, auditText) }
+                        items(shownList, key = { "a" + it.ts }) { a -> AnalysisHistoryCard(a) }
+                    }
                 }
             }
         }
@@ -489,31 +538,101 @@ private fun DayStats(readings: List<GlucoseReading>) {
     }
 }
 
+/** What a past analysis card shows: the line to act on, and one line of context. */
+internal data class AnalysisDigest(val headline: String, val detail: String)
+
+/**
+ * The two lines of a past analysis, taken from its text with the same anchors as the home card: the
+ * « Action : » paragraph is written by the server's code (never by the model), the « Aujourd'hui ( »
+ * paragraph is the day's figures. A spoken answer starts with the question in « ». Without an action,
+ * the first paragraph that is not the figures.
+ */
+internal fun digestOf(text: String, spoken: Boolean): AnalysisDigest {
+    val paras = text.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
+    val question = paras.firstOrNull()?.takeIf { spoken && it.startsWith("«") }
+    val rest = if (question != null) paras.drop(1) else paras
+    val actionPara = rest.firstOrNull { it.startsWith("Action :") || it.startsWith("Acción :") }
+    val action = actionPara?.substringAfter(":")?.trim().orEmpty()
+    val statsLead = rest.firstOrNull()?.let { it.startsWith("Aujourd'hui (") || it.startsWith("Hoy (") } == true
+    val summary = (if (statsLead) rest.getOrNull(1) else rest.firstOrNull())?.takeIf { it != actionPara }.orEmpty()
+    val headline = action.ifBlank { summary }.ifBlank { rest.firstOrNull() ?: text }
+    val detail = question ?: if (headline == action) summary else ""
+    fun flat(x: String) = x.replace(Regex("\\s*\\n+\\s*"), " ").trim()
+    return AnalysisDigest(flat(headline), flat(detail))
+}
+
+/**
+ * A past analysis in at most three lines — the action in bold, one grey line of context — the way the
+ * home card shows the latest one. The whole report opens on a tap: the list used to print every
+ * report in full, which made a day of them a wall of text nobody read.
+ */
 @Composable
 private fun AnalysisHistoryCard(a: AnalysisService.PastAnalysis) {
     val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
-    val av = activityStringsFor(LocalLang.current)
+    val lang = LocalLang.current
+    val av = activityStringsFor(lang)
+    val digest = remember(a.message, a.spoken) { digestOf(a.message, a.spoken) }
+    var open by remember { mutableStateOf(false) }
     Surface(
         color = CardWhite, shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(1.dp, BorderLight), modifier = Modifier.fillMaxWidth().clickable { open = true }
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(fmt.format(Date(a.ts)), color = InkMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    // The AI READ THIS ONE ALOUD. The app also writes analyses nobody ever heard (the
-                    // other language's prefetch, the auto-greet) and on screen they look identical —
-                    // which is what made the list read like it held two kinds of report.
-                    if (a.spoken) VoiceBadge(av.voiceBadge)
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fmt.format(Date(a.ts)), color = InkMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        // The AI READ THIS ONE ALOUD. The app also writes analyses nobody ever heard (the
+                        // other language's prefetch, the auto-greet) and on screen they look identical —
+                        // which is what made the list read like it held two kinds of report.
+                        if (a.spoken) VoiceBadge(av.voiceBadge)
+                    }
+                    if (a.glucose != null) Text("${a.glucose} mg/dL", color = colorFor(a.glucose), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                if (a.glucose != null) Text("${a.glucose} mg/dL", color = colorFor(a.glucose), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    digest.headline, color = InkPrimary, fontSize = 14.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (digest.detail.isNotBlank()) {
+                    Text(
+                        digest.detail, color = InkMuted, fontSize = 12.sp, lineHeight = 17.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(a.message, color = InkPrimary, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.width(6.dp))
+            Icon(Lucide.ChevronRight, contentDescription = null, tint = InkDim, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (open) {
+        Dialog(onDismissRequest = { open = false }) {
+            Surface(shape = RoundedCornerShape(18.dp), color = CardWhite) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (lang == Lang.ES) "ANÁLISIS COMPLETO" else "ANALYSE COMPLÈTE",
+                            color = AccentGreen, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(fmt.format(Date(a.ts)), color = InkDim, fontSize = 10.sp)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { open = false }, modifier = Modifier.size(28.dp)) {
+                            Icon(Lucide.Close, contentDescription = null, tint = InkMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        Text(a.message, color = InkPrimary, fontSize = 14.sp, lineHeight = 21.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    DoseDisclaimer()
+                }
+            }
         }
     }
 }

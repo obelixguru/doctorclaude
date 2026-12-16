@@ -464,6 +464,32 @@ Deno.test({
 });
 
 Deno.test({
+  name: "the analyses tab gets every analysis of the window, not only the forty most recent", ...opts, fn: async () => {
+    seed(140);
+    // Twenty analyses a day for five days: a hundred, of which the forty most recent cover two days.
+    world.tables.mechabetics_coach_log = [];
+    for (let i = 0; i < 100; i++) {
+      world.tables.mechabetics_coach_log.push({
+        subject: SUBJECT, ts: iso(ago(i * 72)), message: `Analyse ${i}`, glucose_at_time: 140, spoken: false, lang: "fr",
+      });
+    }
+    // An analysis older than the window stays out.
+    world.tables.mechabetics_coach_log.push({
+      subject: SUBJECT, ts: iso(ago(20 * 24 * 60)), message: "Trop vieille", glucose_at_time: 140, spoken: false, lang: "fr",
+    });
+    const all = await history({ subject: SUBJECT, days: 14, lang: "fr", analyses: true });
+    assertEquals(all.analyses.length, 100);
+    assert(!all.analyses.some((a: any) => a.message === "Trop vieille"));
+    const none = await history({ subject: SUBJECT, days: 14, lang: "fr", analyses: false });
+    assertEquals(none.analyses.length, 0);
+    // An app from before the flag still gets the forty most recent, as it always did.
+    const older = await history({ subject: SUBJECT, days: 14, lang: "fr" });
+    assertEquals(older.analyses.length, 40);
+    assertEquals(older.analyses[0].message, "Analyse 0");
+  },
+});
+
+Deno.test({
   name: "a suspect row is out of the analysis and out of the graph", ...opts, fn: async () => {
     seed(140);
     world.tables.mechabetics_readings.push({ subject: SUBJECT, ts: iso(ago(1)), value_mgdl: 55, source: null, suspect: true });
