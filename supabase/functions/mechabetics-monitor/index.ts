@@ -209,7 +209,29 @@ async function login(): Promise<{ host: string; token: string; uid: string } | n
   return null;
 }
 
+/** WHO MAY START A PASS. Every pass logs into LibreLinkUp for every person followed, and this address ships
+ *  inside the app: a stranger could start passes back to back until the follower account is throttled, and
+ *  the alerts would stop with it. The cron job sends MECHABETICS_MONITOR_KEY in an x-monitor-key header;
+ *  any other caller is turned away before a single login. With no key set the door stays open: a missing
+ *  secret must never be what silences the alerts. */
+const MONITOR_KEY_HEADER = "x-monitor-key";
+function mayStartPass(req: Request): boolean {
+  const key = Deno.env.get("MECHABETICS_MONITOR_KEY") ?? "";
+  if (!key) return true;
+  return sameText(req.headers.get(MONITOR_KEY_HEADER) ?? "", key);
+}
+
+/** Equal or not, in a time that does not tell where the first difference was. */
+function sameText(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
+  if (!mayStartPass(req)) return new Response("forbidden", { status: 401 });
   try {
     if (!LLU_EMAIL || !LLU_PASSWORD) return new Response("missing LLU creds");
     const s = await login();

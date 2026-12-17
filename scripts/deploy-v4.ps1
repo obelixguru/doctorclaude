@@ -32,6 +32,10 @@ $functions = @(
   "mechabetics-quiz"
 )
 # Deployed without JWT verification: the cron job calls the monitor; diet goes through access.ts like the others.
+# The monitor checks its caller itself once the secret MECHABETICS_MONITOR_KEY is set: keep the same value in
+# Vault as mechabetics_monitor_key, and add to the cron job's headers
+#   'x-monitor-key', (select decrypted_secret from vault.decrypted_secrets where name = 'mechabetics_monitor_key')
+# Without the secret it runs for any caller.
 $noJwt = @("mechabetics-monitor", "mechabetics-diet")
 foreach ($f in $functions) {
   Write-Host "--- $f"

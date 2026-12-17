@@ -84,6 +84,8 @@ const libre = {
   noConnection: false,
   /** A second person followed by the same account, listed first or last. */
   other: null as null | { value: number; first: boolean },
+  /** Logins to the follower account, all tests together. */
+  logins: 0,
 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
@@ -111,6 +113,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
     return new Response("{}");
   }
   if (url.includes("/llu/auth/login")) {
+    libre.logins++;
     return new Response(JSON.stringify({ data: { authTicket: { token: "t" }, user: { id: "u" } } }));
   }
   if (url.endsWith("/llu/connections")) {
@@ -1239,6 +1242,38 @@ Deno.test({
       assert(!/Leo|110/.test(log), log); // nor do its logs
     }
     assert(!libre.telegram.some((m) => /Test Mechabetics/.test(m)));
+  },
+});
+
+Deno.test({
+  name: "monitor: once its key is set, a caller without it starts nothing, not even a login", ...opts, fn: async () => {
+    seedMonitor(110, -60);
+    Deno.env.set("MECHABETICS_MONITOR_KEY", "test-only-key");
+    const said: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { said.push(a.join(" ")); };
+    try {
+      const before = libre.logins;
+      for (const headers of [{}, { "x-monitor-key": "wrong" }, { "x-monitor-key": "test-only-ke" }] as Record<string, string>[]) {
+        const res = await monitorHandler(new Request("https://x.test/mechabetics-monitor", { method: "POST", headers }));
+        assertEquals(res.status, 401);
+        assertEquals(await res.text(), "forbidden");
+      }
+      assertEquals(libre.logins, before);
+      assert(!said.some((l) => /p1=/.test(l)), said.join("\n"));
+      assertEquals(libre.telegram.length, 0);
+
+      // The cron job's own call goes through, as before.
+      const res = await monitorHandler(new Request("https://x.test/mechabetics-monitor", {
+        method: "POST", headers: { "x-monitor-key": "test-only-key" },
+      }));
+      assertEquals(await res.text(), "done");
+      assertEquals(libre.logins, before + 1);
+      assert(said.some((l) => /p1=/.test(l)), said.join("\n"));
+    } finally {
+      console.log = log;
+      Deno.env.delete("MECHABETICS_MONITOR_KEY");
+    }
   },
 });
 
