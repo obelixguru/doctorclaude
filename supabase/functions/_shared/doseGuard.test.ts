@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeGuard,
+  fallAnswersThisHigh,
   trendFromReadings,
   recentHypoFrom,
   minutesSinceLastRescue,
@@ -308,6 +309,39 @@ test("250 unknown trend -> WAIT (don't correct without a trend)", () => {
   const g = computeGuard({ ...base, glucoseMgdl: 250, trend: "unknown" });
   assert.equal(g.kind, "wait");
   assert.equal(g.reason, "trend_unknown");
+});
+
+test("300 drifting down half a point a minute -> still CORRECTED (the drift answers nothing)", () => {
+  const g = computeGuard({ ...base, glucoseMgdl: 300, trend: "falling", slopePerMin: -0.6 });
+  assert.equal(g.kind, "correction");
+  // (300 - 110) / 50 = 3.8 -> 4 u to the half unit. The floor, not the guard, is what trims it afterwards.
+  assert.equal(g.insulinUnits, 4);
+});
+
+test("300 falling fast -> no insulin (a real fall still answers the high)", () => {
+  const g = computeGuard({ ...base, glucoseMgdl: 300, trend: "falling_fast", slopePerMin: -2.5 });
+  assert.equal(g.kind, "none");
+  assert.equal(g.reason, "falling");
+});
+
+test("190 drifting down half a point a minute -> unchanged, no insulin", () => {
+  const g = computeGuard({ ...base, glucoseMgdl: 190, trend: "falling", slopePerMin: -0.6 });
+  assert.equal(g.kind, "none");
+  assert.equal(g.reason, "falling");
+});
+
+test("a fall with no slope on record keeps the old rule: no insulin", () => {
+  const g = computeGuard({ ...base, glucoseMgdl: 300, trend: "falling" });
+  assert.equal(g.kind, "none");
+  assert.equal(g.reason, "falling");
+});
+
+test("fallAnswersThisHigh: the bar rises with the glucose, and a fast fall always clears it", () => {
+  assert.equal(fallAnswersThisHigh(300, -1.0, prof), false);
+  assert.equal(fallAnswersThisHigh(300, -1.5, prof), true);
+  assert.equal(fallAnswersThisHigh(200, -0.6, prof), true);
+  assert.equal(fallAnswersThisHigh(450, -2.0, prof), true);
+  assert.equal(fallAnswersThisHigh(300, 0.5, prof), true);
 });
 
 test("trendFromReadings: a 30 mg/dL drop in 15 min is falling_fast", () => {

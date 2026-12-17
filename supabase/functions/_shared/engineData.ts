@@ -23,6 +23,52 @@ export const PHONE_ANCHOR_WINDOW_MS = 3 * 60000;
 export const PHONE_ANCHOR_TOLERANCE = 25;
 
 /**
+ * ONE VALUE A MINUTE. The monitor writes its own row and the phone writes its own, seconds apart, for
+ * the same minute of the same sensor, and the pair lands inside the twenty minutes the direction is
+ * read from. Two readings a few mg/dL apart at one minute are not a movement, but a least-squares fit
+ * cannot know that: a fall can be read off a pair that only ever described one moment, and the word
+ * for that moment decides whether a high is corrected. Each minute keeps one value:
+ *
+ *  - a low is never argued with: under 70, the lowest of them stands (see mergeReadings);
+ *  - past the tolerance the two are not one measurement at all — one of them is somebody else's, or
+ *    the minute is broken. Averaging would invent a third value and quietly settle a question this
+ *    function has no standing to settle, so the rows are left exactly as they are and whatever reads
+ *    them keeps its own say (lookAhead refuses a series its own live value contradicts);
+ *  - otherwise they are two measurements of one thing, and their mean is the better of the two.
+ *
+ * The newest timestamp of the minute is kept, so nothing ages by being tidied.
+ */
+export function oneValuePerMinute(rows: StoredReading[]): Pt[] {
+  const byMinute = new Map<number, StoredReading[]>();
+  for (const r of rows) {
+    const m = Math.floor(r.ts / 60000);
+    const seen = byMinute.get(m);
+    if (seen) seen.push(r);
+    else byMinute.set(m, [r]);
+  }
+  const out: Pt[] = [];
+  for (const group of byMinute.values()) {
+    const ts = Math.max(...group.map((r) => r.ts));
+    if (group.length === 1) {
+      out.push({ ts, value: group[0].value });
+      continue;
+    }
+    const values = group.map((r) => r.value);
+    const lowest = Math.min(...values);
+    if (lowest < LOW_MGDL) {
+      out.push({ ts, value: lowest });
+      continue;
+    }
+    if (Math.max(...values) - lowest > PHONE_ANCHOR_TOLERANCE) {
+      for (const r of group) out.push({ ts: r.ts, value: r.value });
+      continue;
+    }
+    out.push({ ts, value: values.reduce((a, b) => a + b, 0) / values.length });
+  }
+  return out.sort((a, b) => a.ts - b.ts);
+}
+
+/**
  * Stored history and the phone's payload as one series, ascending. A phone reading wins a tie, it is
  * the freshest source for the live point, unless the monitor contradicts it.
  * `accepted` is what may be written back.
@@ -33,9 +79,9 @@ export function mergeReadings(
   nowMs: number,
 ): { series: Pt[]; accepted: Pt[]; rejected: number } {
   const anchors = (stored || []).filter((r) => r.source === "monitor").sort((a, b) => a.ts - b.ts);
-  const byTs = new Map<number, number>();
+  const byTs = new Map<number, StoredReading>();
   for (const r of stored || []) {
-    if (Number.isFinite(r.ts) && r.value > 0) byTs.set(r.ts, r.value);
+    if (Number.isFinite(r.ts) && r.value > 0) byTs.set(r.ts, r);
   }
   const accepted: Pt[] = [];
   let rejected = 0;
@@ -59,13 +105,13 @@ export function mergeReadings(
       // A LOW IS NEVER ARGUED WITH. The monitor's row can be a 15-minute graph point, and a real fall
       // outruns it. Believing it costs a sugar too many; not believing it costs a hypo nobody treats. It stays out
       // of the stored history, where a wrong value would last.
-      if (value < LOW_MGDL) byTs.set(ts, value);
+      if (value < LOW_MGDL) byTs.set(ts, { ts, value, source: "phone" });
       continue;
     }
-    byTs.set(ts, value);
+    byTs.set(ts, { ts, value, source: "phone" });
     accepted.push({ ts, value });
   }
-  const series = [...byTs.entries()].map(([ts, value]) => ({ ts, value })).sort((a, b) => a.ts - b.ts);
+  const series = oneValuePerMinute([...byTs.values()]);
   return { series, accepted, rejected };
 }
 

@@ -305,7 +305,11 @@ export function buildState(input: EngineInput): EngineState {
   const minSinceFood = minutesSinceFood(input.rescueMeals ?? meals, nowMs);
   // A low is treated against what is really in: an announced dose is nobody's insulin yet.
   const low = cur != null && cur < LOW_MGDL;
-  const guard = computeGuard({ glucoseMgdl: cur, trend, staleMin, iobUnits: low ? iobInjected : iobDose, recentHypo, minSinceRescue, minSinceFood, profile: gp });
+  const slope = robustSlope(readings).slope;
+  const guard = computeGuard({
+    glucoseMgdl: cur, trend, staleMin, iobUnits: low ? iobInjected : iobDose, recentHypo, minSinceRescue, minSinceFood,
+    slopePerMin: slope, profile: gp,
+  });
   const tempC = input.tempC ?? null;
   const predict = predictiveAdvice(readings, nowMs, 30, activityLowWatchBump(activity, nowMs) + temperatureLowWatchBump(tempC));
   const confirmedAt = input.profile?.no_insulin_confirmed_at ? new Date(input.profile.no_insulin_confirmed_at).getTime() : null;
@@ -317,7 +321,7 @@ export function buildState(input: EngineInput): EngineState {
   return {
     nowMs, lang, tzOffsetMin, profileRow: input.profile ?? null, gp, readings, insulin, meals, activity,
     cur, lastTs, staleMin, signalLost, sensorExpired: input.sensorExpired === true && signalLost,
-    trend, slope: robustSlope(readings).slope, iob, iobDose, iobInjected, cob, rates, ratesDose, balance, guard, recentHypo, minSinceRescue, minSinceFood,
+    trend, slope, iob, iobDose, iobInjected, cob, rates, ratesDose, balance, guard, recentHypo, minSinceRescue, minSinceFood,
     activityCut: activityBolusCut(activity, nowMs),
     knowledge: insulinKnowledge(insulin, nowMs, confirmedAt),
     pending: openPendingDose(input.profile?.pending_action, insulin, nowMs),
@@ -1077,7 +1081,15 @@ export function decideAction(s: EngineState, opts: DecisionOptions = {}): Decisi
   const guessed = guessedGrams(s, raw, opts);
   // Asked first, because answering it can change everything below it. On what the sum wanted, not on what
   // is left of it: the floor counts this very dose as done, and would otherwise silence the question.
-  if (wanted.units > 0 && s.pending && s.nowMs - s.pending.at >= PENDING_GRACE_MIN * 60000) {
+  //
+  // A HIGH STILL HIGH NEVER UNSAYS THE DOSE IT JUST NAMED. Minutes after a dose is named, a few mg/dL
+  // either way can empty the sum — and the card would then read "aucune insuline pour l'instant", about
+  // the same glucose, with the named dose nowhere on it. Whoever is holding the pen cannot be left to
+  // guess which of the two to believe: while the glucose is still high and that dose is unanswered, the
+  // only thing to say is the question, "has it been done?".
+  const unsaying = raw.units <= 0 && raw.laterUnits <= 0 && s.cur != null && s.cur > HIGH_MGDL
+    && guard.kind !== "sugar" && !s.signalLost;
+  if ((wanted.units > 0 || unsaying) && s.pending && s.nowMs - s.pending.at >= PENDING_GRACE_MIN * 60000) {
     return {
       ...common, kind: "ask_done", line: askDoneLine(s.pending, s), units: 0, laterUnits: 0,
       nothingDue: true, insulinForbidden: true, proseCeiling: contextUnits,
@@ -1389,6 +1401,36 @@ function doseNote(s: EngineState): string | null {
 }
 
 /**
+ * A HIGH WITH NOTHING EATEN ON RECORD. The commonest high of all is a meal nobody wrote down, and the
+ * engine cannot see it: no grams, no meal dose, only a correction long after the fact, and a reason
+ * nobody can give for the climb. Saying so is the only way the next one gets counted — and the figures
+ * the app is judged on are only as good as what reaches them.
+ *
+ * It is a sentence, never a number: no dose is changed by it, and nothing is inferred about what was
+ * eaten. Silent whenever something IS on record, and inside the first hours of the night, when there
+ * is nothing to write down and nobody to ask.
+ */
+function nothingEatenOnRecord(s: EngineState, d: Decision): string | null {
+  if (s.signalLost || s.cur == null || s.cur <= HIGH_MGDL || d.kind === "sugar") return null;
+  const eaten = (s.meals || []).some((m: any) => {
+    const t = tsOf(m?.ts);
+    return Number.isFinite(t) && now0(s, t) <= MEAL_ON_RECORD_MIN && Number(m?.carbs_g ?? m?.carbsG ?? 0) > 0;
+  });
+  if (eaten) return null;
+  const hour = Math.floor((((s.nowMs / 60000 + s.tzOffsetMin) % 1440) + 1440) % 1440 / 60);
+  if (hour >= 1 && hour < 7) return null;
+  return es(s.lang)
+    ? "Nada de comida anotada en las últimas horas. Si ha comido, anótalo: sin eso no puedo calcular la insulina de la comida, solo corregir después."
+    : "Aucun repas noté ces dernières heures. S'il a mangé, note-le : sans ça je ne peux pas calculer l'insuline du repas, seulement corriger après coup.";
+}
+
+/** Minutes between a moment and now. */
+const now0 = (s: EngineState, t: number): number => (s.nowMs - t) / 60000;
+
+/** How far back a meal still explains a high. */
+const MEAL_ON_RECORD_MIN = 240;
+
+/**
  * Everything said after the action, in one order for every surface. `voice` strips what only makes
  * sense on screen.
  */
@@ -1410,6 +1452,7 @@ export function sideNotes(s: EngineState, d: Decision): { display: string; voice
   // Not after a first part done as told: "this meal was not covered" is then both false and unfair, and its
   // "in about 2 h" fights the time the action gives.
   if (s.guard.kind === "correction" && !d.capped && !dosedWithin(s, 180)) add(uncoveredMealWarning(s.meals, s.insulin, now, s.gp, lang));
+  add(nothingEatenOnRecord(s, d));
   if (d.kind !== "sugar") {
     const upcoming = (s.meals || []).find((m: any) => {
       if (!m || m.planned !== true || !m.ts) return false;

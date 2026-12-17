@@ -41,6 +41,9 @@ export interface GuardInput {
   minSinceRescue?: number | null;
   // Minutes since the last food eaten, of any kind. Only ever changes the words: rice treats nothing in 15 min.
   minSinceFood?: number | null;
+  /** The fitted slope in mg/dL per minute, when the series could give one. A high glucose is left alone
+   *  only for a fall that really answers it: see FALL_ANSWERS_MIN. Absent, the trend word decides alone. */
+  slopePerMin?: number | null;
   profile: GuardProfile | null;
 }
 
@@ -116,6 +119,42 @@ export function rescueCubes(profile: GuardProfile | null): number {
   return w ? Math.min(RESCUE_MAX_CUBES, Math.max(1, Math.round(w / RESCUE_KG_PER_CUBE))) : RESCUE_CUBES_NO_WEIGHT;
 }
 
+/** How long a fall is given to answer a high on its own, before a high is a high. Two hours is already
+ *  past the point where the next meal, and the next look, arrive. */
+export const FALL_ANSWERS_MIN = 120;
+/** How close to target counts as answered: the correction aims at the target, a fall gets the easier bar. */
+const FALL_ANSWERS_MARGIN = 30;
+
+/**
+ * IS THIS FALL ACTUALLY ANSWERING THIS HIGH?
+ *
+ * "Falling" is one word for two different facts. Far above target, a drift of half a point a minute is
+ * hours away from any target — and a sensor's own noise is enough to produce one, since a handful of
+ * mg/dL across a few minutes clears the trend's threshold. Read as "it is coming down on its own", a
+ * glucose that is nowhere near coming down gets nothing said about it and an hour before the next look.
+ *
+ * So the fall has to carry the glucose to within FALL_ANSWERS_MARGIN of target inside FALL_ANSWERS_MIN
+ * to earn the word. Below that the high is corrected like any other high: the insulin on board is
+ * still subtracted, the fall in progress is still counted by the floor, and the floor still caps what
+ * may be named. A genuinely fast fall (the trend's own 2 mg/dL a minute) always answers, whatever the
+ * height — that bar never moves.
+ *
+ * Without a slope the old rule stands untouched: any "falling" answers.
+ */
+export function fallAnswersThisHigh(
+  glucoseMgdl: number,
+  slopePerMin: number | null | undefined,
+  profile: GuardProfile | null,
+): boolean {
+  const slope = Number(slopePerMin);
+  if (!Number.isFinite(slope) || slope >= 0) return true;
+  const target = profile?.targetMgdl && profile.targetMgdl > 0 ? profile.targetMgdl : HIGH_MGDL;
+  const toGo = glucoseMgdl - target - FALL_ANSWERS_MARGIN;
+  if (toGo <= 0) return true;
+  const needed = Math.min(2, Math.max(0.5, toGo / FALL_ANSWERS_MIN));
+  return -slope >= needed;
+}
+
 /** The one function that decides the allowed action. Safety-biased: when in doubt, no insulin. */
 export function computeGuard(input: GuardInput): GuardResult {
   const { glucoseMgdl: g, trend, staleMin, iobUnits, profile } = input;
@@ -163,7 +202,10 @@ export function computeGuard(input: GuardInput): GuardResult {
   // corrected, so we do not hard-block as a "post-hypo
   // rebound": stacking is already prevented by subtracting IOB below, and a glucose that is FALLING
   // is left alone (it's coming down on its own). Treating a genuine rising high is standard care.
-  if (trend === "falling" || trend === "falling_fast") return block("none", "falling");
+  // ...but only a fall that really answers THIS high. See fallAnswersThisHigh.
+  if ((trend === "falling" || trend === "falling_fast") && fallAnswersThisHigh(g, input.slopePerMin, profile)) {
+    return block("none", "falling");
+  }
   if (trend === "unknown") return block("wait", "trend_unknown");
 
   // stable or rising -> correction allowed, minus insulin-on-board

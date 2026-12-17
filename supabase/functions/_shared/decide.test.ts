@@ -572,6 +572,50 @@ test("a future or ancient phone timestamp is not a reading", () => {
   assert.equal(r.series.length, 0);
 });
 
+test("two rows for one minute become one value, and the minute keeps its newest time", () => {
+  const t = min(-5);
+  const r = mergeReadings([
+    { ts: t, value: 300, source: "monitor" },
+    { ts: t + 20000, value: 310, source: "phone" },
+  ], [], NOW);
+  assert.equal(r.series.length, 1);
+  assert.equal(r.series[0].value, 305);
+  assert.equal(r.series[0].ts, t + 20000);
+});
+
+test("two rows for one minute too far apart are left alone, not averaged into a third value", () => {
+  const t = min(-5);
+  const r = mergeReadings([
+    { ts: t, value: 250, source: "monitor" },
+    { ts: t + 30000, value: 200, source: "phone" },
+  ], [], NOW);
+  assert.deepEqual(r.series.map((p) => p.value), [250, 200]);
+});
+
+test("a low in the minute is never averaged away", () => {
+  const t = min(-5);
+  const r = mergeReadings([
+    { ts: t, value: 90, source: "monitor" },
+    { ts: t + 10000, value: 60, source: "phone" },
+  ], [], NOW);
+  assert.deepEqual(r.series.map((p) => p.value), [60]);
+});
+
+test("a high still high does not unsay the dose it just named", () => {
+  // A dose named twenty minutes ago, then a plateau that dips by a few points: the question stays.
+  const readings = [
+    { ts: min(-20), value: 270 }, { ts: min(-12), value: 300 },
+    { ts: min(-8), value: 300 }, { ts: min(-4), value: 294 }, { ts: min(0), value: 295 },
+  ];
+  const s = state({
+    readings,
+    profile: { pending_action: { at: NOW - 20 * 60000, units: 2, insulin: "Fiasp" } },
+  });
+  const d = decideAction(s);
+  assert.equal(d.kind, "ask_done");
+  assert.ok(!/redescend déjà|baja sola/.test(d.line), d.line);
+});
+
 test("local time: the phone first, then what is remembered, then a default", () => {
   assert.equal(tzOffsetOf({ tzOffsetMin: 120 }, { tz_offset_min: 60 }), 120);
   assert.equal(tzOffsetOf({}, { tz_offset_min: 120 }), 120);
