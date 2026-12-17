@@ -10,7 +10,7 @@ import {
 import {
   despikeStream, fitForecastModel, forecastGlucose, gridOf, HARD_HIT_FACTOR, HARD_HIT_MAX, LOWEST_WARN_BELOW, MEASURED_MIN_DAYS,
   REGIME_SETTLED_DAYS, riskCell, scoreDoses, scoreForecasts,
-  blindFall,
+  blindFall, movedLastHour, STEER_MIN_CELL, STEER_MIN_SIDE, STEER_SITUATIONS, steerRanges, steerSituation,
 } from "./forecast.ts";
 import { basalNotice, curveOf, fractionRemaining, insulinByName, isBasalInsulin } from "./insulins.ts";
 import { doseSaidAgain, mealSaidAgain, mergeReadings, saidBasalDose, saysAnotherDose, saysAnotherPlate, tzOffsetOf } from "./engineData.ts";
@@ -1256,6 +1256,95 @@ test("the fading trend is not the model: it stays out of the score", () => {
   assert.equal(scoreForecasts([row(0, t0, { source: "trend" })], series), null);
   assert.equal(scoreForecasts([], series), null);
   assert.equal(scoreForecasts([row(0, t0)], []), null);
+});
+
+// ---- The range, steered by what really followed -------------------------------------------------
+/** A model that forecasts "no change" with the same range everywhere, so that what the steering adds is plain. */
+function plainModel(band: [number, number], steer: any = null): any {
+  const horizon = { mu: new Array(27).fill(0), sd: new Array(27).fill(1), w: new Array(28).fill(0), band: new Array(9).fill(band) };
+  const zeros = () => new Array(180).fill(0);
+  return {
+    version: 1, fittedAt: NOW, tzOffsetMin: TZ, days: 30, points: 9000, horizons: { "30": horizon, "60": horizon },
+    risk: { n: zeros(), low60: zeros(), high60: zeros(), low120: zeros(), base: { low60: 0, high60: 0, low120: 0 } },
+    hourLow: new Array(24).fill(0), ...(steer ? { steer } : {}),
+  };
+}
+const NIGHT = Date.UTC(2027, 0, 19, 2, 0); // 03:00 local
+const flatAt = (at: number, v: number) => [-40, -35, -30, -25, -20, -15, -10, -5, 0].map((m) => ({ ts: at + m * 60000, value: v }));
+const localHour = (ms: number) => (((ms / 3600000) + 1) % 24 + 24) % 24;
+
+/** Twenty days at 120, a reading and a stored forecast every five minutes: `byDay` by day, `byNight` at night. */
+function steadyDays(byDay: number, byNight = 120) {
+  const series: { ts: number; value: number }[] = [];
+  const rows: any[] = [];
+  for (let t = NOW - 20 * 86400000; t <= NOW; t += 300000) {
+    series.push({ ts: t, value: 120 });
+    const f = localHour(t) < 6 ? byNight : byDay;
+    // The stored range is nonsense on purpose: the steering must not read it.
+    rows.push({ made_at: t, value_mgdl: 120, source: "learned", f30: f, low30: 0, high30: 999, f60: f, low60: 0, high60: 999, warned: false });
+  }
+  return { series, rows };
+}
+
+test("a moment's situation: night or day, and how much the last hour moved", () => {
+  assert.equal(steerSituation(3, 0), "n0");
+  assert.equal(steerSituation(5.9, 40), "n1");
+  assert.equal(steerSituation(6, 79), "d1");
+  assert.equal(steerSituation(20, 80), "d2");
+  assert.equal(steerSituation(20, null), "d1");
+  // Thirteen buckets make the hour; half of them have to be known.
+  const hour = [100, 130, 110, 120, 125, 118, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+  assert.equal(movedLastHour(hour, 12), 30);
+  assert.equal(movedLastHour([400, ...hour], 13), 30, "older than an hour does not count");
+  assert.equal(movedLastHour([NaN, ...hour.slice(1)], 12), null);
+});
+
+test("the range learns, situation by situation, how far the forecasts really landed", () => {
+  // Spot on everywhere: every reading landed 30 inside each edge of a range of 30 either side.
+  const right = steadyDays(120);
+  const s = steerRanges(right.rows, right.series, plainModel([-30, 30]))!;
+  for (const c of STEER_SITUATIONS) assert.equal(s.margins["60"][c], -30, c);
+  assert.equal(s.margins["30"].n0, -30);
+  assert.ok(s.n["60"] > 5000, String(s.n["60"]));
+  // By day the forecasts were 60 too high: the readings landed 30 under the range, and the night keeps its own.
+  const off = steadyDays(180);
+  const t = steerRanges(off.rows, off.series, plainModel([-30, 30]))!;
+  assert.equal(t.margins["60"].d0, 30);
+  assert.equal(t.margins["60"].n0, -30);
+  // Never seen moving: those situations borrow the day's or the night's.
+  assert.equal(t.margins["60"].d2, 30);
+  assert.equal(t.margins["60"].n2, -30);
+});
+
+test("a situation with too few forecasts borrows, and too few in all says nothing", () => {
+  const { series, rows } = steadyDays(180);
+  // Only daytime forecasts: the night borrows from all of them.
+  const days = rows.filter((r) => localHour(r.made_at) >= 6);
+  assert.equal(steerRanges(days, series, plainModel([-30, 30]))!.margins["60"].n0, 30);
+  // An afternoon is not enough to say anything, nor is the fading trend.
+  assert.equal(steerRanges(rows.slice(0, STEER_MIN_CELL - 1), series, plainModel([-30, 30])), null);
+  assert.equal(steerRanges(rows.map((r) => ({ ...r, source: "trend" })), series, plainModel([-30, 30])), null);
+  assert.equal(steerRanges([], series, plainModel([-30, 30])), null);
+  assert.equal(steerRanges(rows, [], plainModel([-30, 30])), null);
+});
+
+test("the forecast draws each situation's range with its margin, never under half its width", () => {
+  const steer = { margins: { "30": { n0: -30, d0: 40 }, "60": { n0: -30, d0: 40 } }, n: { "30": 5000, "60": 5000 } };
+  const ranges = (f: any) => f.points.map((p: any) => [p.low, p.high]);
+  // A model from before the steering: the range is the model's own, as it always was.
+  assert.deepEqual(ranges(forecastGlucose({ readings: flat(120), nowMs: NOW, model: plainModel([-30, 30]) })!), [[90, 150], [90, 150]]);
+  // By day, calm: forty more on each side.
+  assert.deepEqual(ranges(forecastGlucose({ readings: flat(120), nowMs: NOW, model: plainModel([-30, 30], steer) })!), [[50, 190], [50, 190]]);
+  // At night, calm: narrower, by a quarter of the width at most on each side, around the same forecast.
+  const night = forecastGlucose({ readings: flatAt(NIGHT, 120), nowMs: NIGHT, model: plainModel([-30, 30], steer) })!;
+  assert.deepEqual(ranges(night), [[105, 135], [105, 135]]);
+  assert.deepEqual(night.points.map((p) => p.mgdl), [120, 120]);
+  // And never closer to the forecast than STEER_MIN_SIDE.
+  const tight = forecastGlucose({ readings: flatAt(NIGHT, 120), nowMs: NIGHT, model: plainModel([-12, 12], steer) })!;
+  assert.deepEqual(tight.points[1], { minutes: 60, mgdl: 120, low: 120 - STEER_MIN_SIDE, high: 120 + STEER_MIN_SIDE });
+  // Moving fast, a situation it learned nothing about: the model's own range.
+  const moving = forecastGlucose({ readings: rising(120, 2), nowMs: NOW, model: plainModel([-30, 30], steer) })!;
+  assert.deepEqual(ranges(moving), [[90, 150], [90, 150]]);
 });
 
 const measured = (days: number) => ({

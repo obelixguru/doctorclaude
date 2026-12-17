@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accessSubject } from "../_shared/access.ts";
-import { DOSE_SCORE_DAYS, fitForecastModel, scoreDoses, scoreForecasts, TRAIN_DAYS } from "../_shared/forecast.ts";
+import { DOSE_SCORE_DAYS, fitForecastModel, scoreDoses, scoreForecasts, steerRanges, TRAIN_DAYS } from "../_shared/forecast.ts";
 import type { DoseScore, ForecastLogRow, Pt } from "../_shared/forecast.ts";
 import { insulinByName, isBasalInsulin } from "../_shared/insulins.ts";
 
@@ -15,6 +15,10 @@ import { insulinByName, isBasalInsulin } from "../_shared/insulins.ts";
 // It also marks its own homework: every forecast the monitor stored and every dose on record are compared
 // with what really followed, and the score travels with the model, so an analysis can say what it costs
 // nothing to read. `scoreOnly` returns that score without fitting anything.
+//
+// The same forecasts steer the range: how far they really missed, night or day, calm or moving, decides how
+// wide each kind of moment's range is drawn (see steerRanges). The range is only ever shown: no dose and no
+// warning reads it.
 
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -117,7 +121,8 @@ Deno.serve(async (req: Request) => {
     if (error) return json({ error: error.message }, 500);
     const pts: Pt[] = ((data ?? []) as [number, number][]).map(([e, v]) => ({ ts: e * 1000, value: v }));
 
-    const live = scoreForecasts(await storedForecasts(subject, nowMs), pts);
+    const stored = await storedForecasts(subject, nowMs);
+    const live = scoreForecasts(stored, pts);
     const doses = await doseScore(subject, pts, nowMs);
     if (body.scoreOnly === true) return json({ ok: true, live, doses });
 
@@ -129,6 +134,7 @@ Deno.serve(async (req: Request) => {
     });
     if (!model) return json({ ok: true, fitted: false, points: pts.length, live, doses });
     model.live = live;
+    model.steer = steerRanges(stored, pts, model);
     const score = doses ?? await storedDoseScore(subject);
     if (score === undefined) return json({ ok: true, fitted: false, points: pts.length, live, doses });
     model.doses = score;
@@ -138,7 +144,7 @@ Deno.serve(async (req: Request) => {
     if (wErr) return json({ error: wErr.message }, 500);
     return json({
       ok: true, fitted: true, points: pts.length, days: model.days,
-      warnsPerDay: model.lowest?.perDay ?? null, warnsRight: model.lowest?.right ?? null, live, doses,
+      warnsPerDay: model.lowest?.perDay ?? null, warnsRight: model.lowest?.right ?? null, live, doses, steer: model.steer,
     });
   } catch (e) {
     return json({ error: `${(e as Error)?.message ?? e}` }, 500);

@@ -1727,6 +1727,11 @@ Deno.test({
     assert(r.live.h30.rmse < 40, JSON.stringify(r.live.h30));
     assert(r.warnsPerDay != null);
     assertEquals(world.tables.mechabetics_models[0].model.live.days, 8);
+    // The same forecasts steer the range, night and day.
+    const steer = world.tables.mechabetics_models[0].model.steer;
+    assert(steer.n["60"] > 1000, JSON.stringify(steer.n));
+    for (const c of ["n0", "d0"]) assert(Number.isFinite(steer.margins["60"][c]), JSON.stringify(steer.margins));
+    assertEquals(r.steer, steer);
     const c = await coach({ ...base, readings: phone([139, 140]), force: true });
     assertMatch(c.decision.forecastNote, /^Mesuré en vrai sur 8 jours : écart typique \d+ mg\/dL à 30 min/);
   },

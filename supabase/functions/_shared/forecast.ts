@@ -57,6 +57,18 @@ export const MEASURED_MIN_DAYS = 7;
 /** How strongly a thin risk cell is pulled toward the overall rate, in pseudo-observations. */
 const RISK_PRIOR = 20;
 const BAND_MIN_CELL = 60;
+/** Midnight to six, local: the night, when nothing is eaten and the range can be tighter. */
+const STEER_NIGHT_UNTIL_HOUR = 6;
+/** How much the last hour moved, highest minus lowest, in mg/dL: calm, between, moving. */
+const STEER_MOVED_EDGES = [40, 80];
+/** The share of forecasts a range has to hold: the same "about 8 times in 10" its band promises. */
+const STEER_COVER = 0.8;
+/** Forecasts a situation needs to be steered on its own. Fewer, and it borrows the night's or the day's. */
+export const STEER_MIN_CELL = 150;
+/** However calm the past, a narrowed range keeps this much on each side of the forecast, in mg/dL. */
+export const STEER_MIN_SIDE = 10;
+/** Night or day, then calm, between or moving: "n0" is a calm night. See steerSituation. */
+export const STEER_SITUATIONS = ["n0", "n1", "n2", "d0", "d1", "d2"] as const;
 
 export interface Pt { ts: number; value: number }
 
@@ -106,6 +118,18 @@ export interface ForecastModel {
   live?: LiveScore | null;
   /** What the doses really did, measured the same way. */
   doses?: DoseScore | null;
+  /** How far each situation's range moves, learned from what really followed. Absent before it existed. */
+  steer?: SteerTable | null;
+}
+
+/**
+ * What the stored forecasts taught the range: mg/dL added to each side, per horizon then per situation
+ * (see steerSituation). Negative narrows. Learned again with every fit, from the last month of forecasts.
+ */
+export interface SteerTable {
+  margins: Record<string, Record<string, number>>;
+  /** Forecasts each horizon learned from. */
+  n: Record<string, number>;
 }
 
 export interface FitOptions {
@@ -296,6 +320,27 @@ const warnsOfLow = (lowest: number, slope: number): boolean =>
 const P_EDGES = [90, 140, 200];
 const bandCell = (predicted: number, slope: number): number =>
   binOf(predicted, P_EDGES) * 2 + (Math.abs(slope) >= 1 ? 1 : 0);
+
+/** Highest minus lowest over the hour of buckets that ends at `i`, or null with less than half of it known. */
+export function movedLastHour(g: number[], i: number): number | null {
+  const span = 60 / GRID_MIN;
+  let hi = -Infinity;
+  let lo = Infinity;
+  let known = 0;
+  for (let k = Math.max(0, i - span); k <= i && k < g.length; k++) {
+    const v = g[k];
+    if (Number.isNaN(v)) continue;
+    known++;
+    if (v > hi) hi = v;
+    if (v < lo) lo = v;
+  }
+  return known * 2 >= span ? hi - lo : null;
+}
+
+/** Night or day, then calm, between or moving: "n0" is a calm night. Not knowing how it moved counts as between. */
+export function steerSituation(hour: number, moved: number | null): string {
+  return (hour < STEER_NIGHT_UNTIL_HOUR ? "n" : "d") + (moved == null ? 1 : binOf(moved, STEER_MOVED_EDGES));
+}
 
 function quantile(sorted: number[], q: number): number {
   if (!sorted.length) return 0;
@@ -526,6 +571,18 @@ function fitOnce(rawPoints: Pt[], nowMs: number, tzOffsetMin: number, opts: FitO
 
 const clampMgdl = (v: number): number => Math.max(40, Math.min(450, Math.round(v)));
 
+/**
+ * The model's range, moved out or in by its situation's margin. Narrowed, it keeps at least half its width and
+ * STEER_MIN_SIDE on each side of the forecast: a calm month must not promise a calm hour. Without a margin,
+ * the model's range exactly as it always was.
+ */
+function steeredRange(mid: number, cell: [number, number], margin: number | undefined): [number, number] {
+  if (margin == null || !Number.isFinite(margin)) return [clampMgdl(mid + cell[0]), clampMgdl(mid + cell[1])];
+  const q = Math.max(margin, -(cell[1] - cell[0]) / 4);
+  if (q >= 0) return [clampMgdl(mid + cell[0] - q), clampMgdl(mid + cell[1] + q)];
+  return [clampMgdl(Math.min(mid + cell[0] - q, mid - STEER_MIN_SIDE)), clampMgdl(Math.max(mid + cell[1] + q, mid + STEER_MIN_SIDE))];
+}
+
 /** With no model yet: the recent slope, fading out, the way Loop treats momentum. */
 export const TREND_FADE_MIN = 15;
 
@@ -629,6 +686,7 @@ export function forecastGlucose(args: ForecastArgs): Forecast | null {
   }
   const slope = f[10];
   if (!model) return trendForecast(current, slope, physics);
+  const situation = steerSituation(hour, movedLastHour(g, steps - 1));
   const points: ForecastPoint[] = [];
   for (const h of FORECAST_HORIZONS) {
     const m = model.horizons[String(h)];
@@ -636,7 +694,8 @@ export function forecastGlucose(args: ForecastArgs): Forecast | null {
     const change = applyRidge(m, f);
     const mid = current + change + PHYSICS_WEIGHT * (physics[String(h)] ?? 0);
     const cell = m.band[bandCell(current + change, slope)] ?? m.band[m.band.length - 1];
-    points.push({ minutes: h, mgdl: clampMgdl(mid), low: clampMgdl(mid + cell[0]), high: clampMgdl(mid + cell[1]) });
+    const [low, high] = steeredRange(mid, cell, model.steer?.margins?.[String(h)]?.[situation]);
+    points.push({ minutes: h, mgdl: clampMgdl(mid), low, high });
   }
   const c = riskCell(current, slope, hour);
   const r = model.risk;
@@ -879,4 +938,69 @@ export function scoreForecasts(rows: ForecastLogRow[], series: Pt[]): LiveScore 
     h60: horizon(60, "f60", "low60", "high60"),
     lows, lowsWarned, leadMin: leads.length ? leads[leads.length >> 1] : null, warnings, warningsRight,
   };
+}
+
+/**
+ * How far to move each situation's range so that it holds about 8 forecasts in 10 there. One promise kept on
+ * average can be broken in every situation: nearly always right in calm hours and too often wrong in busy
+ * ones still averages 8 in 10.
+ *
+ * Split conformal prediction by situation (Vovk, Gammerman and Shafer 2005; conformalized quantile
+ * regression, Romano, Patterson and Candes 2019). Every stored forecast whose outcome is known gets a score:
+ * how far the reading landed outside the range today's model draws around that forecast, negative when it
+ * landed inside. A situation's margin is the score that 8 in 10 of its forecasts stay under.
+ * Today's range and not the stored one: once steered, the stored ranges already carry a margin, and learning
+ * from them would count the same correction twice. The forecast itself is the stored one, the one shown.
+ */
+export function steerRanges(rows: ForecastLogRow[], series: Pt[], model: ForecastModel): SteerTable | null {
+  const made = (rows || [])
+    .map((r) => ({ ...r, t: typeof r.made_at === "number" ? r.made_at : new Date(r.made_at).getTime() }))
+    .filter((r) => r.source === "learned" && Number.isFinite(r.t) && r.value_mgdl > 0);
+  if (!made.length) return null;
+  const { startMs, g } = gridOf((series || []).filter((p) => p.value > 0 && Number.isFinite(p.ts)).slice().sort((a, b) => a.ts - b.ts));
+  if (!g.length) return null;
+  const bucket = (ms: number): number => Math.floor((ms - startMs) / GRID_MS);
+  const margins: Record<string, Record<string, number>> = {};
+  const n: Record<string, number> = {};
+  for (const h of FORECAST_HORIZONS) {
+    const m = model.horizons[String(h)];
+    if (!m) continue;
+    const scores: Record<string, number[]> = {};
+    let count = 0;
+    for (const r of made) {
+      const mid = h === 30 ? r.f30 : r.f60;
+      const i = bucket(r.t);
+      const j = bucket(r.t + h * 60000);
+      if (mid == null || i < 0 || j >= g.length) continue;
+      const y = g[j];
+      if (Number.isNaN(y)) continue;
+      const hour = hourOf(r.t, model.tzOffsetMin);
+      const f = featuresAt(g, i, hour);
+      if (!f) continue;
+      const cell = m.band[bandCell(r.value_mgdl + applyRidge(m, f), f[10])] ?? m.band[m.band.length - 1];
+      const score = Math.max(clampMgdl(mid + cell[0]) - y, y - clampMgdl(mid + cell[1]));
+      (scores[steerSituation(hour, movedLastHour(g, i))] ??= []).push(score);
+      count++;
+    }
+    const all = Object.values(scores).flat();
+    const period = (p: string): number[] => Object.entries(scores).filter(([c]) => c[0] === p).flatMap(([, v]) => v);
+    const out: Record<string, number> = {};
+    for (const c of STEER_SITUATIONS) {
+      const own = scores[c] ?? [];
+      const same = period(c[0]);
+      const from = own.length >= STEER_MIN_CELL ? own : same.length >= STEER_MIN_CELL ? same : all.length >= STEER_MIN_CELL ? all : null;
+      if (from) out[c] = Math.round(conformalBound(from));
+    }
+    if (Object.keys(out).length) {
+      margins[String(h)] = out;
+      n[String(h)] = count;
+    }
+  }
+  return Object.keys(margins).length ? { margins, n } : null;
+}
+
+/** The score that a share STEER_COVER of new cases stays under, with conformal prediction's finite-sample step. */
+function conformalBound(scores: number[]): number {
+  const s = scores.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length, Math.ceil((s.length + 1) * STEER_COVER)) - 1];
 }
